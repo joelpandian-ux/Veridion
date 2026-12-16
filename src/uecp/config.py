@@ -14,6 +14,9 @@ class Settings:
     policy_dir: Path
     reference_dir: Path = REPO_ROOT / "fixtures" / "reference"
     run_migrations: bool = True
+    slack_bot_token: str | None = None
+    slack_signing_secret: str | None = None
+    cors_origins: tuple[str, ...] = ("http://localhost:3000",)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -25,4 +28,11 @@ class Settings:
                 os.environ.get("UECP_REFERENCE_DIR", REPO_ROOT / "fixtures" / "reference")
             ),
             run_migrations=os.environ.get("UECP_RUN_MIGRATIONS", "true").lower() == "true",
+            slack_bot_token=os.environ.get("UECP_SLACK_BOT_TOKEN") or None,
+            slack_signing_secret=os.environ.get("UECP_SLACK_SIGNING_SECRET") or None,
+            cors_origins=tuple(
+                o.strip()
+                for o in os.environ.get("UECP_CORS_ORIGINS", "http://localhost:3000").split(",")
+                if o.strip()
+            ),
         )

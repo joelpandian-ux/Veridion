@@ -187,6 +187,7 @@ class McpGateway:
     def _create_sto(
         self, tenant_id: str, req: ToolInterceptRequest, idem: str, policy_set: PolicySet
     ) -> dict[str, Any]:
+        started = time.perf_counter()
         try:
             args = StockTransferArgs.model_validate(req.tool_arguments)
         except ValidationError as exc:
@@ -255,10 +256,30 @@ class McpGateway:
         if outcome.engine_error:
             response["engine_error"] = outcome.engine_error
         if decision == Decision.QUARANTINE_APPROVAL_REQUIRED:
+            shown_price = adjusted["transfer_price_usd"] if adjusted else args.transfer_price_usd
+            summary = {
+                "title": (
+                    f"Stock transfer {args.quantity} x {args.uecp_sku_id} "
+                    f"{args.supplying_plant} -> {args.receiving_plant}"
+                ),
+                "actor": req.agent_identity,
+                "facts": {
+                    "Transfer price": f"${shown_price}",
+                    "Supplying plant stock after": f"{after} (safety stock {safety})",
+                    "Autonomy": level.value,
+                },
+                "violations": outcome.violations,
+            }
             response["remediation_workflow"] = self.fw.open_ticket(
-                policy_set, tenant_id, evaluation_id, outcome.violated_ids, cfg.l2_approvers
+                policy_set,
+                tenant_id,
+                evaluation_id,
+                outcome.violated_ids,
+                cfg.l2_approvers,
+                summary,
             )
 
+        response["latency_ms"] = round((time.perf_counter() - started) * 1000)
         entry = self.fw.vault.append(
             tenant_id,
             "mcp.tool_intercept",

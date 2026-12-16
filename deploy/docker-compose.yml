@@ -37,10 +37,24 @@ services:
       # The app connects as a non-superuser so row-level security applies.
       UECP_DATABASE_URL: postgresql://uecp_app:uecp-app-dev-only@postgres:5432/uecp
       UECP_RUN_MIGRATIONS: "false"
+      UECP_CORS_ORIGINS: http://localhost:3000
+      # Optional Slack approval cards: set these in your shell or a .env file.
+      UECP_SLACK_BOT_TOKEN: ${UECP_SLACK_BOT_TOKEN:-}
+      UECP_SLACK_SIGNING_SECRET: ${UECP_SLACK_SIGNING_SECRET:-}
     ports: ["8443:8443"]
     depends_on:
       postgres: { condition: service_healthy }
       opa: { condition: service_started }
+
+  console:
+    build:
+      context: ../console
+      args:
+        # Baked into the browser bundle at build time.
+        NEXT_PUBLIC_UECP_API_URL: http://localhost:8443
+        NEXT_PUBLIC_UECP_TENANT: tnt_global_mfg_retail_01
+    ports: ["3000:3000"]
+    depends_on: [edge]
 
 volumes:
   pgdata:

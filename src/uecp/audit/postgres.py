@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import psycopg
-from psycopg.rows import dict_row
 
+from uecp import db
 from uecp.audit.vault import AuditEntry, build_entry, canonical_json
-
-MIGRATIONS = Path(__file__).resolve().parents[3] / "migrations"
 
 
 class PostgresAuditVault:
@@ -19,14 +16,10 @@ class PostgresAuditVault:
         self.dsn = dsn
 
     def migrate(self) -> None:
-        with psycopg.connect(self.dsn, autocommit=True) as conn:
-            for f in sorted(MIGRATIONS.glob("*.sql")):
-                conn.execute(f.read_text().encode())
+        db.migrate(self.dsn)
 
     def _tx(self, tenant_id: str) -> psycopg.Connection[dict[str, Any]]:
-        conn = psycopg.connect(self.dsn, row_factory=dict_row)
-        conn.execute("SELECT set_config('uecp.tenant_id', %s, true)", (tenant_id,))
-        return conn
+        return db.tenant_tx(self.dsn, tenant_id)
 
     def append(self, tenant_id: str, kind: str, ref_id: str, payload: dict[str, Any]) -> AuditEntry:
         with self._tx(tenant_id) as conn:
@@ -98,3 +91,16 @@ class PostgresAuditVault:
 
     def by_ref(self, tenant_id: str, ref_id: str) -> list[AuditEntry]:
         return self._rows(tenant_id, "AND ref_id = %s", (ref_id,))
+
+    def recent(self, tenant_id: str, kinds: tuple[str, ...], limit: int) -> list[AuditEntry]:
+        with self._tx(tenant_id) as conn:
+            rows = conn.execute(
+                "SELECT seq FROM audit_entries WHERE tenant_id = %s AND kind = ANY(%s) "
+                "ORDER BY seq DESC LIMIT %s",
+                (tenant_id, list(kinds), limit),
+            ).fetchall()
+        if not rows:
+            return []
+        seqs = [r["seq"] for r in rows]
+        found = self._rows(tenant_id, "AND seq = ANY(%s)", (seqs,))
+        return sorted(found, key=lambda e: e.seq, reverse=True)

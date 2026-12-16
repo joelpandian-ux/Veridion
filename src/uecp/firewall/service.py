@@ -12,13 +12,13 @@ import time
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 
 from uecp.audit import AuditVault
 from uecp.cdm import CommercialQuote
-from uecp.firewall.approvals import ApprovalStore
+from uecp.firewall.approvals import ApprovalRepository, ApprovalTicket
 from uecp.ids import prefixed
-from uecp.policy import FilePolicyStore, OpaClient, OpaError, PolicySet
+from uecp.policy import OpaClient, OpaError, PolicyRepository, PolicySet
 from uecp.simulation import compliant_unit_price, simulate_quote
 
 OPA_PACKAGE = "uecp/firewall"
@@ -59,6 +59,20 @@ class PolicyOutcome:
         return {v["policy_id"] for v in self.violations}
 
 
+class TicketNotifier(Protocol):
+    def ticket_opened(self, ticket: ApprovalTicket, summary: dict[str, Any]) -> None: ...
+
+    def ticket_decided(self, ticket: ApprovalTicket, response_url: str | None) -> None: ...
+
+
+class NullNotifier:
+    def ticket_opened(self, ticket: ApprovalTicket, summary: dict[str, Any]) -> None:
+        pass
+
+    def ticket_decided(self, ticket: ApprovalTicket, response_url: str | None) -> None:
+        pass
+
+
 def _num(x: Decimal) -> float:
     return float(x)
 
@@ -66,15 +80,17 @@ def _num(x: Decimal) -> float:
 class FirewallService:
     def __init__(
         self,
-        policies: FilePolicyStore,
+        policies: PolicyRepository,
         opa: OpaClient,
         vault: AuditVault,
-        approvals: ApprovalStore,
+        approvals: ApprovalRepository,
+        notifier: TicketNotifier | None = None,
     ) -> None:
         self.policies = policies
         self.opa = opa
         self.vault = vault
         self.approvals = approvals
+        self.notifier: TicketNotifier = notifier or NullNotifier()
 
     # ------------------------------------------------------------------ shared
     def run_policies(
@@ -124,6 +140,7 @@ class FirewallService:
         evaluation_id: str,
         violated_ids: set[str],
         fallback_approvers: list[str] | None = None,
+        summary: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         """Create an approval ticket routed to the violated policies' approvers."""
         routed: list[str] = []
@@ -139,6 +156,7 @@ class FirewallService:
         if not routed:
             routed = list(fallback_approvers or [])
         ticket = self.approvals.create(tenant_id, evaluation_id, routed, blocking)
+        self.notifier.ticket_opened(ticket, summary or {})
         return {"approval_ticket_id": ticket.approval_ticket_id, "routed_to": routed}
 
     # ------------------------------------------------------------------- quote
@@ -179,8 +197,27 @@ class FirewallService:
 
         remediation: dict[str, Any] | None = None
         if decision == Decision.QUARANTINE_APPROVAL_REQUIRED:
+            actor = quote.actor_context
+            summary = {
+                "title": (
+                    f"Quote {quote.source_system.native_id} for "
+                    f"{quote.brand_context.brand_code} / {quote.brand_context.channel}"
+                ),
+                "actor": actor.agent_id or actor.user_id or actor.actor_type.value,
+                "facts": {
+                    "Revenue": f"${sim.gross_revenue_usd:,}",
+                    "Gross margin": f"{sim.projected_gross_margin_pct}%",
+                    "Credit used": f"{sim.credit_utilization_pct}%",
+                },
+                "violations": outcome.violations,
+            }
             remediation = self.open_ticket(
-                policy_set, quote.tenant_id, evaluation_id, outcome.violated_ids, l2_approvers
+                policy_set,
+                quote.tenant_id,
+                evaluation_id,
+                outcome.violated_ids,
+                l2_approvers,
+                summary,
             )
         elif decision == Decision.HARD_BLOCK:
             remediation = {

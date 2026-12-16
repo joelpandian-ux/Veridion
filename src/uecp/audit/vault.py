@@ -172,6 +172,10 @@ class AuditVault(Protocol):
 
     def by_ref(self, tenant_id: str, ref_id: str) -> list[AuditEntry]: ...
 
+    def recent(self, tenant_id: str, kinds: tuple[str, ...], limit: int) -> list[AuditEntry]:
+        """Newest entries of the given kinds, newest first."""
+        ...
+
 
 class InMemoryAuditVault:
     """For tests and local demos. Not durable."""
@@ -200,3 +204,7 @@ class InMemoryAuditVault:
 
     def by_ref(self, tenant_id: str, ref_id: str) -> list[AuditEntry]:
         return [e for e in self._chains.get(tenant_id, []) if e.ref_id == ref_id]
+
+    def recent(self, tenant_id: str, kinds: tuple[str, ...], limit: int) -> list[AuditEntry]:
+        chain = self._chains.get(tenant_id, [])
+        return [e for e in reversed(chain) if e.kind in kinds][:limit]
