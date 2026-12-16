@@ -1,0 +1,358 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veridion.dev/schemas/cdm/v1.2/CommercialQuote.json",
+  "$defs": {
+    "ActorContext": {
+      "additionalProperties": false,
+      "properties": {
+        "actor_type": {
+          "$ref": "#/$defs/ActorType"
+        },
+        "agent_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Agent Id"
+        },
+        "user_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "User Id"
+        },
+        "requested_action": {
+          "title": "Requested Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "actor_type",
+        "requested_action"
+      ],
+      "title": "ActorContext",
+      "type": "object"
+    },
+    "ActorType": {
+      "enum": [
+        "HUMAN",
+        "AI_AGENT",
+        "RPA_BOT",
+        "SYSTEM"
+      ],
+      "title": "ActorType",
+      "type": "string"
+    },
+    "BrandContext": {
+      "additionalProperties": false,
+      "properties": {
+        "brand_code": {
+          "title": "Brand Code",
+          "type": "string"
+        },
+        "sister_brands": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Sister Brands",
+          "type": "array"
+        },
+        "channel": {
+          "title": "Channel",
+          "type": "string"
+        }
+      },
+      "required": [
+        "brand_code",
+        "channel"
+      ],
+      "title": "BrandContext",
+      "type": "object"
+    },
+    "CounterpartyRef": {
+      "additionalProperties": false,
+      "properties": {
+        "uecp_party_id": {
+          "title": "Uecp Party Id",
+          "type": "string"
+        },
+        "tax_id_hash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tax Id Hash"
+        },
+        "credit_limit_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Credit Limit Usd"
+        },
+        "current_ar_exposure_usd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Current Ar Exposure Usd"
+        }
+      },
+      "required": [
+        "uecp_party_id",
+        "credit_limit_usd",
+        "current_ar_exposure_usd"
+      ],
+      "title": "CounterpartyRef",
+      "type": "object"
+    },
+    "LegalEntityRef": {
+      "additionalProperties": false,
+      "properties": {
+        "uecp_entity_id": {
+          "title": "Uecp Entity Id",
+          "type": "string"
+        },
+        "currency": {
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        },
+        "jurisdiction": {
+          "title": "Jurisdiction",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uecp_entity_id",
+        "currency",
+        "jurisdiction"
+      ],
+      "title": "LegalEntityRef",
+      "type": "object"
+    },
+    "QuoteLineItem": {
+      "additionalProperties": false,
+      "properties": {
+        "line_no": {
+          "minimum": 1,
+          "title": "Line No",
+          "type": "integer"
+        },
+        "uecp_sku_id": {
+          "title": "Uecp Sku Id",
+          "type": "string"
+        },
+        "gtin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gtin"
+        },
+        "qty": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Qty"
+        },
+        "list_unit_price": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "List Unit Price"
+        },
+        "proposed_unit_price": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Proposed Unit Price"
+        },
+        "discount_pct": {
+          "anyOf": [
+            {
+              "maximum": 1000.0,
+              "minimum": -1000.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Discount Pct"
+        },
+        "erp_landed_cost_unit": {
+          "anyOf": [
+            {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Erp Landed Cost Unit"
+        },
+        "lot_allocation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lot Allocation"
+        }
+      },
+      "required": [
+        "line_no",
+        "uecp_sku_id",
+        "qty",
+        "list_unit_price",
+        "proposed_unit_price",
+        "erp_landed_cost_unit"
+      ],
+      "title": "QuoteLineItem",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "Deterministic source lineage key: where a canonical record came from.",
+      "properties": {
+        "vendor": {
+          "description": "Source system type, e.g. salesforce_cpq, sap_s4hana",
+          "title": "Vendor",
+          "type": "string"
+        },
+        "instance": {
+          "description": "Source system instance, e.g. na-prod-01",
+          "title": "Instance",
+          "type": "string"
+        },
+        "native_id": {
+          "description": "Primary key in the source system",
+          "title": "Native Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "instance",
+        "native_id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "$Schema"
+    },
+    "uecp_event_id": {
+      "title": "Uecp Event Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "source_system": {
+      "$ref": "#/$defs/SourceRef"
+    },
+    "legal_entity": {
+      "$ref": "#/$defs/LegalEntityRef"
+    },
+    "brand_context": {
+      "$ref": "#/$defs/BrandContext"
+    },
+    "counterparty": {
+      "$ref": "#/$defs/CounterpartyRef"
+    },
+    "line_items": {
+      "items": {
+        "$ref": "#/$defs/QuoteLineItem"
+      },
+      "minItems": 1,
+      "title": "Line Items",
+      "type": "array"
+    },
+    "actor_context": {
+      "$ref": "#/$defs/ActorContext"
+    }
+  },
+  "required": [
+    "uecp_event_id",
+    "tenant_id",
+    "source_system",
+    "legal_entity",
+    "brand_context",
+    "counterparty",
+    "line_items",
+    "actor_context"
+  ],
+  "title": "CommercialQuote",
+  "type": "object"
+}

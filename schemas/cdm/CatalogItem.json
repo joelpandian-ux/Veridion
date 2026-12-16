@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veridion.dev/schemas/cdm/v1.2/CatalogItem.json",
+  "$defs": {
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "Deterministic source lineage key: where a canonical record came from.",
+      "properties": {
+        "vendor": {
+          "description": "Source system type, e.g. salesforce_cpq, sap_s4hana",
+          "title": "Vendor",
+          "type": "string"
+        },
+        "instance": {
+          "description": "Source system instance, e.g. na-prod-01",
+          "title": "Instance",
+          "type": "string"
+        },
+        "native_id": {
+          "description": "Primary key in the source system",
+          "title": "Native Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "instance",
+        "native_id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "uecp_sku_id": {
+      "title": "Uecp Sku Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "native_sku_code": {
+      "title": "Native Sku Code",
+      "type": "string"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "gtin": {
+      "anyOf": [
+        {
+          "pattern": "^\\d{8,14}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Gtin"
+    },
+    "mpn": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Mpn"
+    },
+    "cas_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cas Number"
+    },
+    "uom_iso": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Uom Iso"
+    },
+    "brand_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Brand Code"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "title": "Source Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "uecp_sku_id",
+    "tenant_id",
+    "native_sku_code"
+  ],
+  "title": "CatalogItem",
+  "type": "object"
+}

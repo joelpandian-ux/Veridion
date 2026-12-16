@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veridion.dev/schemas/cdm/v1.2/LedgerImpact.json",
+  "$defs": {
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "Deterministic source lineage key: where a canonical record came from.",
+      "properties": {
+        "vendor": {
+          "description": "Source system type, e.g. salesforce_cpq, sap_s4hana",
+          "title": "Vendor",
+          "type": "string"
+        },
+        "instance": {
+          "description": "Source system instance, e.g. na-prod-01",
+          "title": "Instance",
+          "type": "string"
+        },
+        "native_id": {
+          "description": "Primary key in the source system",
+          "title": "Native Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "instance",
+        "native_id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "uecp_journal_id": {
+      "title": "Uecp Journal Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "uecp_entity_id": {
+      "title": "Uecp Entity Id",
+      "type": "string"
+    },
+    "gl_account": {
+      "title": "Gl Account",
+      "type": "string"
+    },
+    "cost_center": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cost Center"
+    },
+    "posting_date": {
+      "format": "date",
+      "title": "Posting Date",
+      "type": "string"
+    },
+    "amount": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Signed: debit positive, credit negative",
+      "title": "Amount"
+    },
+    "currency": {
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+    },
+    "fx_rate_to_functional": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fx Rate To Functional"
+    },
+    "reference": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reference"
+    },
+    "created_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Created At"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "title": "Source Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "uecp_journal_id",
+    "tenant_id",
+    "uecp_entity_id",
+    "gl_account",
+    "posting_date",
+    "amount",
+    "currency"
+  ],
+  "title": "LedgerImpact",
+  "type": "object"
+}

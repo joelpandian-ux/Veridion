@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "uecp_event_id": "0193d4a2-8f1b-7c30-9e12-4b8a9c10f221",
+  "tenant_id": "tnt_global_mfg_retail_01",
+  "source_system": { "vendor": "salesforce_cpq", "instance": "na-prod-01", "native_id": "Q-904821" },
+  "legal_entity": { "uecp_entity_id": "ent_us_brand_a", "currency": "USD", "jurisdiction": "US-DE" },
+  "brand_context": { "brand_code": "APEX_PRO", "sister_brands": ["APEX_LITE", "VOLT_IND"], "channel": "B2B_DIRECT" },
+  "counterparty": {
+    "uecp_party_id": "pty_884120",
+    "tax_id_hash": "sha256:9f86d081884c7d659a2feaa0c55ad015",
+    "credit_limit_usd": 500000.00,
+    "current_ar_exposure_usd": 412000.00
+  },
+  "line_items": [
+    {
+      "line_no": 10,
+      "uecp_sku_id": "sku_ind_valve_404",
+      "gtin": "00812345678905",
+      "qty": 250,
+      "list_unit_price": 420.00,
+      "proposed_unit_price": 315.00,
+      "discount_pct": 25.00,
+      "erp_landed_cost_unit": 268.50,
+      "lot_allocation": "LOT-2026-DE-09"
+    }
+  ],
+  "actor_context": {
+    "actor_type": "AI_AGENT",
+    "agent_id": "salesforce_quote_negotiator_v3",
+    "requested_action": "COMMIT_QUOTE_AND_SYNC_SAP_SO"
+  }
+}

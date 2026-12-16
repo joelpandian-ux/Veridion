@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: uecp
+          POSTGRES_PASSWORD: uecp
+          POSTGRES_DB: uecp
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U uecp" --health-interval 2s --health-retries 30
+    env:
+      OPA_VERSION: v1.23.2
+      UECP_TEST_DATABASE_URL: postgresql://uecp:uecp@localhost:5432/uecp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install OPA
+        run: |
+          curl -sSL -o /usr/local/bin/opa \
+            "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          chmod +x /usr/local/bin/opa
+      - run: uv sync --frozen
+      - name: Lint
+        run: |
+          uv run ruff check src tests scripts
+          uv run ruff format --check src tests scripts
+      - name: Type check
+        run: uv run mypy
+      - name: Rego format and tests
+        run: |
+          opa fmt --list --fail policies/
+          opa test policies/ -v
+      - name: Canonical JSON Schemas up to date
+        run: uv run python scripts/export_schemas.py --check
+      - name: Tests
+        run: uv run pytest -q
+
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run build

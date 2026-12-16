@@ -1,0 +1,9 @@
+{
+  "catalog": {
+    "sku_ind_valve_404": {"standard_cost_usd": "268.50"}
+  },
+  "inventory": {
+    "PL_DE_01": {"sku_ind_valve_404": {"on_hand": "4200", "safety_stock": "500"}},
+    "PL_IN_04": {"sku_ind_valve_404": {"on_hand": "0", "safety_stock": "200"}}
+  }
+}

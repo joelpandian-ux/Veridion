@@ -1,0 +1,60 @@
+# Local development stack. Run from the repo root:
+#   docker compose -f deploy/docker-compose.yml up --build
+name: veridion
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: uecp
+      POSTGRES_PASSWORD: uecp-dev-only
+      POSTGRES_DB: uecp
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../migrations:/docker-entrypoint-initdb.d/migrations:ro
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/00-init.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uecp"]
+      interval: 2s
+      retries: 30
+
+  opa:
+    image: openpolicyagent/opa:1.23.2-static
+    command: ["run", "--server", "--addr", "0.0.0.0:8181", "/policies/uecp"]
+    ports: ["8181:8181"]
+    volumes:
+      - ../policies:/policies:ro
+
+  nats:
+    image: nats:2.10-alpine
+    command: ["-js"]
+    ports: ["4222:4222"]
+
+  edge:
+    build: { context: .., dockerfile: Dockerfile }
+    environment:
+      UECP_OPA_URL: http://opa:8181
+      # The app connects as a non-superuser so row-level security applies.
+      UECP_DATABASE_URL: postgresql://uecp_app:uecp-app-dev-only@postgres:5432/uecp
+      UECP_RUN_MIGRATIONS: "false"
+      UECP_CORS_ORIGINS: http://localhost:3000
+      # Optional Slack approval cards: set these in your shell or a .env file.
+      UECP_SLACK_BOT_TOKEN: ${UECP_SLACK_BOT_TOKEN:-}
+      UECP_SLACK_SIGNING_SECRET: ${UECP_SLACK_SIGNING_SECRET:-}
+    ports: ["8443:8443"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      opa: { condition: service_started }
+
+  console:
+    build:
+      context: ../console
+      args:
+        # Baked into the browser bundle at build time.
+        NEXT_PUBLIC_UECP_API_URL: http://localhost:8443
+        NEXT_PUBLIC_UECP_TENANT: tnt_global_mfg_retail_01
+    ports: ["3000:3000"]
+    depends_on: [edge]
+
+volumes:
+  pgdata:
