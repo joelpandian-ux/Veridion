@@ -1,0 +1,25 @@
+{
+  "document": "credit_policy.txt",
+  "rules": [
+    {
+      "rule_type": "credit_ceiling",
+      "threshold_pct": 95,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": null,
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": "IN",
+      "actor_type": null
+    },
+    {
+      "rule_type": "credit_ceiling",
+      "threshold_pct": 100,
+      "severity": "HARD_BLOCK",
+      "brand_code": null,
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null
+    }
+  ]
+}

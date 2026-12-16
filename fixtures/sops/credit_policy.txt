@@ -1,0 +1,13 @@
+Credit Risk Policy CR-07 (India operations)
+
+Purpose: keep receivables within approved customer limits.
+
+For customers of the Indian legal entity (jurisdiction IN), a quote that
+would raise credit utilisation above 95% of the approved credit limit must
+be approved by the Credit Controller (credit.controller@example.com) before
+it is committed.
+
+Group policy remains that no customer anywhere may be taken above 100% of
+their credit limit.
+
+Collections staff should telephone any customer more than 30 days overdue.

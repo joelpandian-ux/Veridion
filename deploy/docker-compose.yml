@@ -46,6 +46,9 @@ services:
       # Optional Slack approval cards: set these in your shell or a .env file.
       UECP_SLACK_BOT_TOKEN: ${UECP_SLACK_BOT_TOKEN:-}
       UECP_SLACK_SIGNING_SECRET: ${UECP_SLACK_SIGNING_SECRET:-}
+      # Policy compiler: Claude API key, and an Ed25519 PEM key for signing policy versions.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      UECP_POLICY_SIGNING_KEY: ${UECP_POLICY_SIGNING_KEY:-}
     ports: ["8443:8443"]
     depends_on:
       postgres: { condition: service_healthy }

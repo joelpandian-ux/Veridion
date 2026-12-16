@@ -12,6 +12,8 @@ dependencies = [
     "psycopg[binary,pool]>=3.2",
     "pyjwt[crypto]>=2.9",
     "mcp>=2.3",
+    "anthropic>=2.21",
+    "pypdf>=5",
 ]
 
 [project.scripts]

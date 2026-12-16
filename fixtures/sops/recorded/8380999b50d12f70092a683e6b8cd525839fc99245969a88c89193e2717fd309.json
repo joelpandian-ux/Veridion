@@ -1,0 +1,43 @@
+{
+  "rules": [
+    {
+      "rule_type": "credit_ceiling",
+      "title": "India credit utilisation approval threshold",
+      "threshold_pct": 95,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": null,
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": "IN",
+      "actor_type": null,
+      "approvers": [
+        "credit.controller@example.com"
+      ],
+      "exceptions": [],
+      "effective_from": null,
+      "effective_to": null,
+      "source_quote": "For customers of the Indian legal entity (jurisdiction IN), a quote that would raise credit utilisation above 95% of the approved credit limit must be approved by the Credit Controller (credit.controller@example.com) before it is committed.",
+      "confidence": "high"
+    },
+    {
+      "rule_type": "credit_ceiling",
+      "title": "Group credit limit ceiling",
+      "threshold_pct": 100,
+      "severity": "HARD_BLOCK",
+      "brand_code": null,
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null,
+      "approvers": [],
+      "exceptions": [],
+      "effective_from": null,
+      "effective_to": null,
+      "source_quote": "Group policy remains that no customer anywhere may be taken above 100% of their credit limit.",
+      "confidence": "high"
+    }
+  ],
+  "unsupported_statements": [
+    "Collections staff should telephone any customer more than 30 days overdue."
+  ]
+}

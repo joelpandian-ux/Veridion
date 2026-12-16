@@ -119,6 +119,60 @@ export interface PolicyVersion {
   active: boolean;
 }
 
+export interface CompileIssue {
+  level: "error" | "warning";
+  code: string;
+  message: string;
+}
+
+export interface CompiledRule {
+  index: number;
+  extracted: {
+    rule_type: string;
+    title: string;
+    threshold_pct: number | null;
+    severity: string;
+    approvers: string[];
+    exceptions: string[];
+    effective_from: string | null;
+    effective_to: string | null;
+    source_quote: string;
+    confidence: string;
+  };
+  issues: CompileIssue[];
+  policy: (Policy & { effective_from?: string | null; effective_to?: string | null }) | null;
+  replaces: string | null;
+  tests: { case: string; expect_violation: boolean; violated: boolean; passed: boolean }[];
+}
+
+export interface PolicyDraftSummary {
+  draft_id: string;
+  status: "DRAFT" | "APPROVED" | "REJECTED";
+  created_at: string;
+  created_by: string;
+  filename: string;
+  extractor: string;
+  base_version: number;
+  reviewed_by: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  published_version: number | null;
+  summary: { extracted: number; compiled: number; rejected: number; warnings: number; tests_failed: number };
+}
+
+export interface PolicyDraftFull extends Omit<PolicyDraftSummary, "summary"> {
+  document_sha256: string;
+  document_text: string;
+  signature: { key_id: string; signature: string; signed: Record<string, unknown> } | null;
+  result: {
+    summary: PolicyDraftSummary["summary"];
+    rules: CompiledRule[];
+    unsupported_statements: string[];
+    conflicts: Conflict[];
+    impact: Partial<PreviewResult> & { error?: string };
+  };
+}
+
 export interface AuditVerify {
   entries: number;
   intact: boolean;
@@ -174,6 +228,18 @@ export const api = {
     request<PolicyVersion>("/v1/policies", {
       method: "POST",
       body: JSON.stringify({ policy_set, note: note || null }),
+    }),
+  compile: (filename: string, payload: { text?: string; content_b64?: string }) =>
+    request<PolicyDraftFull>("/v1/policies/compile", {
+      method: "POST",
+      body: JSON.stringify({ filename, ...payload }),
+    }),
+  drafts: () => request<PolicyDraftSummary[]>("/v1/policies/drafts"),
+  draft: (id: string) => request<PolicyDraftFull>(`/v1/policies/drafts/${encodeURIComponent(id)}`),
+  reviewDraft: (id: string, approve: boolean, note: string) =>
+    request<PolicyDraftFull>(`/v1/policies/drafts/${encodeURIComponent(id)}/review`, {
+      method: "POST",
+      body: JSON.stringify({ approve, note: note || null }),
     }),
   clients: () => request<ApiClient[]>("/v1/clients"),
   createClient: (name: string, roles: string[]) =>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from uecp.policy.store import Policy, PolicySet
@@ -20,6 +21,13 @@ def _broader(a: Policy, b: Policy) -> bool:
     return all(b.scope.get(k) == v for k, v in a.scope.items())
 
 
+def _overlap(a: Policy, b: Policy) -> bool:
+    """True if the two policies' effective date windows share at least one day."""
+    a_from, a_to = a.effective_from or date.min, a.effective_to or date.max
+    b_from, b_to = b.effective_from or date.min, b.effective_to or date.max
+    return a_from <= b_to and b_from <= a_to
+
+
 def find_conflicts(ps: PolicySet) -> list[dict[str, Any]]:
     """Warnings a policy owner should see before publishing.
 
@@ -30,7 +38,7 @@ def find_conflicts(ps: PolicySet) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for i, a in enumerate(ps.policies):
         for b in ps.policies[i + 1 :]:
-            if a.object != b.object or a.type != b.type:
+            if a.object != b.object or a.type != b.type or not _overlap(a, b):
                 continue
             if a.scope == b.scope:
                 out.append(

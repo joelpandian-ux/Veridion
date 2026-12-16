@@ -24,6 +24,11 @@ class Settings:
     oidc_issuers: tuple[dict[str, Any], ...] = ()
     # Slack user id -> email, for workspaces where the bot lacks users:read.email.
     slack_user_map: dict[str, str] | None = None
+    # Policy compiler: Claude model for rule extraction, and the Ed25519 key
+    # that signs approved policy versions (PEM; throwaway key if unset).
+    compiler_model: str = "claude-opus-5-5"
+    compiler_recorded_dir: Path | None = None
+    policy_signing_key: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -41,6 +46,13 @@ class Settings:
             dev_login=os.environ.get("UECP_DEV_LOGIN", "false").lower() == "true",
             oidc_issuers=tuple(json.loads(os.environ.get("UECP_OIDC_ISSUERS", "[]"))),
             slack_user_map=json.loads(os.environ.get("UECP_SLACK_USER_MAP", "{}")) or None,
+            compiler_model=os.environ.get("UECP_COMPILER_MODEL", "claude-opus-5-5"),
+            compiler_recorded_dir=(
+                Path(os.environ["UECP_COMPILER_RECORDED_DIR"])
+                if os.environ.get("UECP_COMPILER_RECORDED_DIR")
+                else None
+            ),
+            policy_signing_key=os.environ.get("UECP_POLICY_SIGNING_KEY") or None,
             cors_origins=tuple(
                 o.strip()
                 for o in os.environ.get("UECP_CORS_ORIGINS", "http://localhost:3000").split(",")

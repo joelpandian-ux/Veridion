@@ -85,7 +85,8 @@ jobs:
         run: |
           opa run --server --addr 127.0.0.1:8181 policies/uecp > opa.log 2>&1 &
           uv run python -c "import os; from uecp import db; db.migrate(os.environ['UECP_DATABASE_URL'])"
-          uv run uvicorn uecp.api.app:create_app --factory --port 8443 --workers 2 > edge.log 2>&1 &
+          # Run from the venv, not `uv run`, so no background process holds uv's cache lock.
+          .venv/bin/uvicorn uecp.api.app:create_app --factory --port 8443 --workers 2 > edge.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8443/healthz && break; sleep 1; done
       - name: Load test (60 req/s for 40 s, up to 64 in flight)
         run: |
@@ -94,6 +95,9 @@ jobs:
       - name: Edge log on failure
         if: failure()
         run: tail -100 edge.log
+      - name: Stop background services
+        if: always()
+        run: pkill -f "uvicorn uecp" || true; pkill -f "opa run" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

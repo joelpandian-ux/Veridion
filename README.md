@@ -44,6 +44,15 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
   the idempotency key, quarantined writes are held until approved
   (`check_approval`), blocked writes never run, and each executed write's
   receipt is linked into the audit packet.
+- **Policy compiler** (Phase 2, console > Policy compiler): upload a PDF or
+  text SOP; Claude extracts rules into a typed intermediate form, each with a
+  verbatim quote. Deterministic checks drop any rule whose quote or number is
+  not in the document; the rest compile into policy entries with a
+  plain-English explanation and generated boundary tests run through OPA. The
+  draft shows conflicts and which recent decisions would change. A *second*
+  policy admin approves, which publishes a new policy set version signed with
+  Ed25519. Future-dated rules keep the current rule in force until their
+  start date.
 - **Load test** (`scripts/load_test.py`, CI job `load`): steady-rate test of
   evaluate + tool-intercept against Postgres, gated on p95 < 250 ms.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
@@ -148,6 +157,10 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 | GET | `/v1/me` | The signed-in caller, tenant, roles and permissions |
 | GET/POST | `/v1/clients` | List / create API clients (admin) |
 | POST | `/v1/clients/{id}/disable` | Disable an API client (admin) |
+| POST | `/v1/policies/compile` | Compile an SOP (text or base64 PDF) into a reviewable draft |
+| GET | `/v1/policies/drafts`, `/v1/policies/drafts/{id}` | Compiler drafts |
+| POST | `/v1/policies/drafts/{id}/review` | Approve (publish + sign) or reject a draft; not by its uploader |
+| GET | `/v1/policies/signing-key` | Public key that verifies policy signatures |
 | POST | `/v1/policies/preview` | Conflicts + which recent decisions a draft would change |
 | GET | `/v1/evaluations` | Recent evaluations, newest first (console) |
 | GET | `/v1/approvals` | List approval tickets (`?status=PENDING`) |
@@ -169,6 +182,8 @@ src/uecp/firewall/     evaluation service + approvals
 src/uecp/audit/        hash-chained audit vault (memory + Postgres)
 src/uecp/api/          FastAPI edge API
 src/uecp/agent_gateway/ MCP server that routes agent write tools through UECP
+src/uecp/compiler/     SOP -> rules: extraction, checks, compile, drafts, signing
+fixtures/sops/         gold SOP suite for the compiler (expected rules)
 policies/uecp/         Rego rules and Rego unit tests
 policies/tenants/      per-tenant policy sets and agent tool autonomy caps (JSON)
 fixtures/reference/    per-tenant standard costs and plant inventory (until connectors)
@@ -216,6 +231,23 @@ Tools: `crm_commit_quote`, `erp_create_intercompany_sto`, `check_approval`.
 For remote agents run `uecp-mcp --transport streamable-http --port 8765`.
 Writes go to a sandbox executor (set `UECP_SANDBOX_LOG` to keep a JSONL
 trail) until write-back connectors land.
+
+## Policy compiler setup
+
+Rule extraction calls Claude (`claude-opus-5-5` by default, override with
+`UECP_COMPILER_MODEL`). On the edge host either run `ant auth login` or set
+`ANTHROPIC_API_KEY`. Set `UECP_POLICY_SIGNING_KEY` to an Ed25519 private key
+(PEM) so signatures survive restarts:
+
+```bash
+openssl genpkey -algorithm ed25519 -out policy-signing.pem
+export UECP_POLICY_SIGNING_KEY="$(cat policy-signing.pem)"
+```
+
+Without API access, `UECP_COMPILER_RECORDED_DIR=fixtures/sops/recorded`
+replays the reference extractions for the sample SOPs in `fixtures/sops/`.
+`scripts/eval_compiler.py` measures a model's precision and recall on that
+suite (target: 98% precision).
 
 ## Performance
 

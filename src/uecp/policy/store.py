@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -44,6 +44,16 @@ class Policy(BaseModel):
     params: dict[str, float]
     approvers: list[str] = Field(default_factory=list)
     explanation: str = ""
+    # Inclusive dates (UTC). Outside them the policy is kept but not enforced.
+    effective_from: date | None = None
+    effective_to: date | None = None
+    # Where the rule came from when the policy compiler produced it.
+    source: dict[str, str] | None = None
+
+    def in_effect(self, on: date) -> bool:
+        if self.effective_from and on < self.effective_from:
+            return False
+        return not (self.effective_to and on > self.effective_to)
 
 
 class ToolAutonomy(BaseModel):
@@ -79,12 +89,15 @@ class PolicySet(BaseModel):
                 return p
         raise KeyError(policy_id)
 
-    def opa_input(self) -> list[dict[str, Any]]:
+    def opa_input(self, on: date | None = None) -> list[dict[str, Any]]:
+        """Policies in effect on ``on`` (default: today, UTC), shaped for OPA."""
+        day = on or datetime.now(UTC).date()
         return [
             p.model_dump(
                 include={"policy_id", "type", "object", "rule_name", "severity", "scope", "params"}
             )
             for p in self.policies
+            if p.in_effect(day)
         ]
 
 

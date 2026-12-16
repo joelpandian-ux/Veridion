@@ -1,0 +1,25 @@
+{
+  "document": "transfer_pricing.txt",
+  "rules": [
+    {
+      "rule_type": "transfer_price_markup",
+      "threshold_pct": 6.5,
+      "severity": "AUTO_ADJUST",
+      "brand_code": null,
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null
+    },
+    {
+      "rule_type": "safety_stock_floor",
+      "threshold_pct": null,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": null,
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null
+    }
+  ]
+}

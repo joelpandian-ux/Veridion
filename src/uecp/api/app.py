@@ -28,6 +28,7 @@ from uecp.api.auth import (
     Reader,
     Rollbacker,
 )
+from uecp.api.compiler_routes import router as compiler_router
 from uecp.api.summaries import summarize
 from uecp.audit import AuditVault, InMemoryAuditVault, merkle_root
 from uecp.audit.vault import verify_chain
@@ -35,6 +36,15 @@ from uecp.auth import ROLES, Permission, Principal, TokenIssuer
 from uecp.auth.clients import ClientRepository, InMemoryClientStore, PostgresClientStore
 from uecp.auth.oidc import OidcIssuer, OidcVerifier
 from uecp.cdm import CommercialQuote
+from uecp.compiler import (
+    ClaudeExtractor,
+    DraftRepository,
+    Extractor,
+    InMemoryDraftStore,
+    PolicySigner,
+    PostgresDraftStore,
+    RecordedExtractor,
+)
 from uecp.config import Settings
 from uecp.firewall import (
     ApprovalRepository,
@@ -118,7 +128,7 @@ EVALUATION_KINDS = ("firewall.evaluation", "mcp.tool_intercept")
 
 def build_stores(
     settings: Settings,
-) -> tuple[AuditVault, ApprovalRepository, PolicyRepository, ClientRepository]:
+) -> tuple[AuditVault, ApprovalRepository, PolicyRepository, ClientRepository, DraftRepository]:
     """Postgres-backed stores when a database is configured, otherwise in-memory."""
     if settings.database_url:
         from uecp import db
@@ -131,13 +141,21 @@ def build_stores(
             PostgresApprovalStore(settings.database_url),
             PostgresPolicyStore(settings.database_url, settings.policy_dir),
             PostgresClientStore(settings.database_url),
+            PostgresDraftStore(settings.database_url),
         )
     return (
         InMemoryAuditVault(),
         ApprovalStore(),
         FilePolicyStore(settings.policy_dir),
         InMemoryClientStore(),
+        InMemoryDraftStore(),
     )
+
+
+def build_extractor(settings: Settings) -> Extractor:
+    if settings.compiler_recorded_dir:
+        return RecordedExtractor(settings.compiler_recorded_dir)
+    return ClaudeExtractor(settings.compiler_model)
 
 
 def build_authenticator(settings: Settings) -> Authenticator:
@@ -163,6 +181,7 @@ def create_app(
     settings: Settings | None = None,
     vault: AuditVault | None = None,
     notifier: TicketNotifier | None = None,
+    extractor: Extractor | None = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="Veridion UECP edge node", version=__version__)
@@ -173,7 +192,7 @@ def create_app(
         allow_headers=["Content-Type", "Authorization"],
     )
     opa = OpaClient(settings.opa_url)
-    default_vault, approvals, policies, clients = build_stores(settings)
+    default_vault, approvals, policies, clients, drafts = build_stores(settings)
     auth = build_authenticator(settings)
     app.state.auth = auth
     audit = vault or default_vault
@@ -182,6 +201,12 @@ def create_app(
     )
     app.state.firewall = firewall
     app.state.mcp = McpGateway(firewall, ReferenceStore(settings.reference_dir))
+    app.state.extractor = extractor or build_extractor(settings)
+    app.state.drafts = drafts
+    app.state.signer = PolicySigner(settings.policy_signing_key)
+    if app.state.signer.ephemeral:
+        log.warning("UECP_POLICY_SIGNING_KEY not set: policy signatures use a throwaway key")
+    app.include_router(compiler_router)
 
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:

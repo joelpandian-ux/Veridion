@@ -1,0 +1,64 @@
+{
+  "rules": [
+    {
+      "rule_type": "margin_floor",
+      "title": "APEX PRO B2B Direct margin floor",
+      "threshold_pct": 24,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": "APEX_PRO",
+      "channel": "B2B_DIRECT",
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null,
+      "approvers": [
+        "regional_vp_finance@example.com"
+      ],
+      "exceptions": [],
+      "effective_from": "2027-01-01",
+      "effective_to": null,
+      "source_quote": "Effective 1 January 2027, every APEX PRO quote sold through the B2B Direct channel must achieve a gross margin of at least 24%. Quotes below this floor require approval from the Regional VP of Finance (regional_vp_finance@example.com).",
+      "confidence": "high"
+    },
+    {
+      "rule_type": "max_discount",
+      "title": "APEX PRO B2B Direct maximum line discount",
+      "threshold_pct": 25,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": "APEX_PRO",
+      "channel": "B2B_DIRECT",
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null,
+      "approvers": [
+        "regional_vp_sales@example.com"
+      ],
+      "exceptions": [
+        "Strategic accounts with an annual volume commitment above USD 2 million may receive an additional 3% at the discretion of the Chief Revenue Officer."
+      ],
+      "effective_from": null,
+      "effective_to": null,
+      "source_quote": "No B2B Direct quote line may carry a discount of more than 25% off list price unless approved by the Regional VP of Sales (regional_vp_sales@example.com).",
+      "confidence": "high"
+    },
+    {
+      "rule_type": "max_discount",
+      "title": "AI sales agent discount cap",
+      "threshold_pct": 15,
+      "severity": "HARD_BLOCK",
+      "brand_code": "APEX_PRO",
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": "AI_AGENT",
+      "approvers": [],
+      "exceptions": [],
+      "effective_from": null,
+      "effective_to": null,
+      "source_quote": "AI sales agents may never offer a line discount greater than 15% on any quote, whatever the channel.",
+      "confidence": "high"
+    }
+  ],
+  "unsupported_statements": [
+    "Finance reviews these thresholds every quarter."
+  ]
+}

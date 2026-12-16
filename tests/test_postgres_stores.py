@@ -116,3 +116,36 @@ def test_client_store_roundtrip() -> None:
     assert store.list("someone_else") == []
     store.disable(tenant, c.client_id)
     assert store.authenticate(c.client_id, secret) is None
+
+
+def test_draft_store_roundtrip_and_tenant_isolation() -> None:
+    from uecp.compiler import PolicyDraft, PostgresDraftStore
+
+    assert DSN
+    store = PostgresDraftStore(DSN)
+    tenant = f"t_{uuid.uuid4().hex[:8]}"
+    d = PolicyDraft(
+        draft_id=f"pdr_{uuid.uuid4().hex[:8]}",
+        tenant_id=tenant,
+        created_at="2026-12-16T00:00:00+00:00",
+        created_by="a@example.com",
+        created_by_subject="dev:a@example.com",
+        filename="sop.txt",
+        document_sha256="0" * 64,
+        document_text="text",
+        extractor="recorded",
+        base_version=1,
+        result={"summary": {"compiled": 1}},
+        policy_set={"policies": []},
+    )
+    store.save(d)
+    assert store.get(tenant, d.draft_id).document_text == "text"
+    assert [x.draft_id for x in store.list(tenant)] == [d.draft_id]
+    with pytest.raises(KeyError):
+        store.get("other_tenant", d.draft_id)
+    r = store.review(tenant, d.draft_id, "APPROVED", {"reviewed_by": "b@example.com"})
+    assert r.status == "APPROVED" and r.reviewed_at
+    with pytest.raises(ValueError):
+        store.review(tenant, d.draft_id, "REJECTED", {})
+    a = store.attach(tenant, d.draft_id, {"published_version": 2})
+    assert store.get(tenant, d.draft_id).published_version == 2 == a.published_version
