@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import { Nav } from "./nav";
+import { Shell } from "./shell";
 
 export const metadata: Metadata = {
   title: "Veridion console",
@@ -11,10 +11,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body>
-        <div className="shell">
-          <Nav />
-          <main>{children}</main>
-        </div>
+        <Shell>{children}</Shell>
       </body>
     </html>
   );

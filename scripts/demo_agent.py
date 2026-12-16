@@ -1,9 +1,10 @@
 """Demo: a mock AI sales agent negotiating a quote through the UECP firewall.
 
-Start the stack (or `opa run --server policies/uecp` plus
-`uv run uvicorn uecp.api.app:create_app --factory --port 8443`), then:
+Start the stack, create an API client with the ``agent`` role (console >
+API clients, or scripts/create_client.py), then:
 
-    uv run python scripts/demo_agent.py [--url http://localhost:8443]
+    UECP_CLIENT_ID=cli_... UECP_CLIENT_SECRET=uecs_... \
+        uv run python scripts/demo_agent.py [--url http://localhost:8443]
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 from pathlib import Path
 
 import httpx
@@ -24,7 +26,17 @@ def main() -> None:
     args = ap.parse_args()
 
     base = json.loads((ROOT / "fixtures" / "quote_spec_example.json").read_text())
-    headers = {"X-Tenant-Id": base["tenant_id"]}
+    token = httpx.post(
+        f"{args.url}/oauth/token",
+        data={
+            "grant_type": "client_credentials",
+            "client_id": os.environ["UECP_CLIENT_ID"],
+            "client_secret": os.environ["UECP_CLIENT_SECRET"],
+        },
+        timeout=5,
+    )
+    token.raise_for_status()
+    headers = {"Authorization": f"Bearer {token.json()['access_token']}"}
     client = httpx.Client(base_url=args.url, headers=headers, timeout=5)
 
     print("Agent: salesforce_quote_negotiator_v3, 250 x sku_ind_valve_404, list $420.00\n")
@@ -51,11 +63,7 @@ def main() -> None:
             print(f"  suggested compliant price: ${rem['suggested_compliant_unit_price']:.2f}")
         print()
 
-    verify = client.get("/v1/audit/verify").json()
-    print(
-        f"Audit chain: {verify['entries']} entries, intact={verify['intact']}, "
-        f"root {verify['merkle_root'][:18]}..."
-    )
+    print("See the decisions in the console: http://localhost:3000")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { api } from "@/lib/api";
 import { usePoll } from "@/lib/usePoll";
 import { Badge, DecisionBadge, ErrorNote, usd, when } from "@/lib/ui";
@@ -36,7 +37,9 @@ export default function Evaluations() {
               <tr key={e.evaluation_id}>
                 <td className="nowrap">{when(e.recorded_at)}</td>
                 <td>
-                  {e.title}
+                  <Link href={`/lineage?id=${encodeURIComponent(e.evaluation_id)}`} title="Show lineage">
+                    {e.title}
+                  </Link>
                   {e.tool ? <div className="small mono">{e.tool}</div> : null}
                   {e.adjusted_arguments ? (
                     <div className="small">

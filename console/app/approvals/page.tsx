@@ -2,12 +2,18 @@
 
 import { useState } from "react";
 import { api, type ApprovalTicket } from "@/lib/api";
+import { useCan, useMe } from "@/lib/session";
 import { usePoll } from "@/lib/usePoll";
 import { Badge, ErrorNote, when } from "@/lib/ui";
 
 const load = () => api.approvals();
 
-function Pending({ t, approver, onDone }: { t: ApprovalTicket; approver: string; onDone: () => void }) {
+function Pending({ t, onDone }: { t: ApprovalTicket; onDone: () => void }) {
+  const me = useMe();
+  const canDecide = useCan("decide");
+  const canDecideAny = useCan("decide_any");
+  const mine = !!me.email && t.routed_to.includes(me.email);
+  const allowed = canDecideAny || (canDecide && mine);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -16,7 +22,7 @@ function Pending({ t, approver, onDone }: { t: ApprovalTicket; approver: string;
     setBusy(true);
     setErr(null);
     try {
-      await api.decide(t.approval_ticket_id, approve, approver, reason);
+      await api.decide(t.approval_ticket_id, approve, reason);
       onDone();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -34,15 +40,19 @@ function Pending({ t, approver, onDone }: { t: ApprovalTicket; approver: string;
       </td>
       <td className="small">{t.routed_to.join(", ")}</td>
       <td>
-        <div className="row">
-          <input placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
-          <button className="primary" disabled={busy || !approver} onClick={() => decide(true)}>
-            Approve
-          </button>
-          <button className="danger" disabled={busy || !approver} onClick={() => decide(false)}>
-            Reject
-          </button>
-        </div>
+        {allowed ? (
+          <div className="row">
+            <input placeholder="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+            <button className="primary" disabled={busy} onClick={() => decide(true)}>
+              Approve
+            </button>
+            <button className="danger" disabled={busy} onClick={() => decide(false)}>
+              Reject
+            </button>
+          </div>
+        ) : (
+          <span className="small">{canDecide ? "Not routed to you" : "View only"}</span>
+        )}
         {err ? <div className="small">{err}</div> : null}
       </td>
     </tr>
@@ -51,7 +61,6 @@ function Pending({ t, approver, onDone }: { t: ApprovalTicket; approver: string;
 
 export default function Approvals() {
   const { data, error, reload } = usePoll(load);
-  const [approver, setApprover] = useState("");
   const tickets = data ?? [];
   const pending = tickets.filter((t) => t.status === "PENDING");
   const decided = tickets.filter((t) => t.status !== "PENDING");
@@ -61,16 +70,6 @@ export default function Approvals() {
       <h1>Approvals</h1>
       <p className="sub">Transactions the firewall held until a person decides.</p>
       <ErrorNote error={error} />
-      <div className="row" style={{ marginBottom: 12 }}>
-        <label htmlFor="approver">Deciding as</label>
-        <input
-          id="approver"
-          placeholder="you@company.com"
-          value={approver}
-          onChange={(e) => setApprover(e.target.value)}
-        />
-        <span className="small">Single sign-on replaces this field in a later release.</span>
-      </div>
 
       <h2>Waiting ({pending.length})</h2>
       {pending.length === 0 ? (
@@ -88,7 +87,7 @@ export default function Approvals() {
           </thead>
           <tbody>
             {pending.map((t) => (
-              <Pending key={t.approval_ticket_id} t={t} approver={approver} onDone={reload} />
+              <Pending key={t.approval_ticket_id} t={t} onDone={reload} />
             ))}
           </tbody>
         </table>

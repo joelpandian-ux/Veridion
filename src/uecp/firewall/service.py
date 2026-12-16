@@ -64,12 +64,17 @@ class TicketNotifier(Protocol):
 
     def ticket_decided(self, ticket: ApprovalTicket, response_url: str | None) -> None: ...
 
+    def click_refused(self, response_url: str | None, text: str) -> None: ...
+
 
 class NullNotifier:
     def ticket_opened(self, ticket: ApprovalTicket, summary: dict[str, Any]) -> None:
         pass
 
     def ticket_decided(self, ticket: ApprovalTicket, response_url: str | None) -> None:
+        pass
+
+    def click_refused(self, response_url: str | None, text: str) -> None:
         pass
 
 
@@ -297,3 +302,36 @@ class FirewallService:
         if len(lines) == 1:
             out["suggested_compliant_unit_price"] = lines[0]["suggested_unit_price"]
         return out
+
+
+def preview_policy_change(
+    fw: FirewallService, tenant_id: str, draft: PolicySet, limit: int = 200
+) -> dict[str, Any]:
+    """Replay recent evaluations under a draft policy set and report decisions that change.
+
+    Each audit record stores the exact OPA input it was judged on, so replay is
+    exact: same simulation numbers, same context, only the policies differ.
+    """
+    entries = fw.vault.recent(tenant_id, ("firewall.evaluation", "mcp.tool_intercept"), limit)
+    draft_policies = draft.opa_input()
+    changes: list[dict[str, Any]] = []
+    replayed = 0
+    for e in entries:
+        opa_input = e.payload.get("opa_input")
+        if not opa_input:
+            continue
+        before = fw.opa.evaluate(OPA_PACKAGE, opa_input)
+        after = fw.opa.evaluate(OPA_PACKAGE, {**opa_input, "policies": draft_policies})
+        replayed += 1
+        if before["decision"] != after["decision"]:
+            changes.append(
+                {
+                    "evaluation_id": e.ref_id,
+                    "recorded_at": e.recorded_at,
+                    "object": opa_input.get("object"),
+                    "before": before["decision"],
+                    "after": after["decision"],
+                    "violations_after": sorted(v["policy_id"] for v in after.get("violations", [])),
+                }
+            )
+    return {"replayed": replayed, "changed": len(changes), "changes": changes}

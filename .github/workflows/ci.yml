@@ -50,6 +50,61 @@ jobs:
       - name: Tests
         run: uv run pytest -q
 
+  load:
+    # NFR-01: p95 under 250 ms for evaluate / tool-intercept, against Postgres,
+    # at a steady arrival rate with many requests in flight.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: uecp
+          POSTGRES_PASSWORD: uecp
+          POSTGRES_DB: uecp
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U uecp" --health-interval 2s --health-retries 30
+    env:
+      OPA_VERSION: v1.23.2
+      UECP_DATABASE_URL: postgresql://uecp:uecp@localhost:5432/uecp
+      UECP_RUN_MIGRATIONS: "false"
+      UECP_DEV_LOGIN: "true"
+      UECP_AUTH_SECRET: ci-load-test-secret-ci-load-test-secret
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install OPA
+        run: |
+          curl -sSL -o /usr/local/bin/opa \
+            "https://github.com/open-policy-agent/opa/releases/download/${OPA_VERSION}/opa_linux_amd64_static"
+          chmod +x /usr/local/bin/opa
+      - run: uv sync --frozen
+      - name: Start OPA and the edge node
+        run: |
+          opa run --server --addr 127.0.0.1:8181 policies/uecp > opa.log 2>&1 &
+          uv run python -c "import os; from uecp import db; db.migrate(os.environ['UECP_DATABASE_URL'])"
+          # Run from the venv, not `uv run`, so no background process holds uv's cache lock.
+          .venv/bin/uvicorn uecp.api.app:create_app --factory --port 8443 --workers 2 > edge.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:8443/healthz && break; sleep 1; done
+      - name: Load test (60 req/s for 40 s, up to 64 in flight)
+        run: |
+          uv run python scripts/load_test.py --dev-login --rate 60 --requests 2400 \
+            --concurrency 64 --p95-budget-ms 250 --json-out load-report.json
+      - name: Edge log on failure
+        if: failure()
+        run: tail -100 edge.log
+      - name: Stop background services
+        if: always()
+        run: pkill -f "uvicorn uecp" || true; pkill -f "opa run" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: load-report
+          path: load-report.json
+          if-no-files-found: ignore
+
   console:
     runs-on: ubuntu-latest
     defaults:

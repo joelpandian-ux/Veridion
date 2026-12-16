@@ -32,15 +32,90 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
 - **Approvals**: tickets routed to the approvers of the violated policies,
   stored in Postgres, with an approve/reject API.
 - **Slack approval cards**: a quarantined transaction posts a card with
-  Approve / Reject buttons to each `slack://<channel>` approver. Clicks are
-  verified with Slack's request signature, recorded in the audit log, and the
-  card is replaced with the outcome.
+  Approve / Reject buttons to each `slack://<channel>` approver and as a direct
+  message to each named approver. Clicks are verified with Slack's request
+  signature and count only if the Slack user's email is a named approver on
+  the ticket (or a policy-set `approval_admins` entry); other clicks get a
+  private "not recorded" reply and are logged. Accepted decisions are recorded
+  under the approver's email and the card is replaced with the outcome.
+- **MCP agent gateway** (`uecp-mcp`): an MCP server that off-the-shelf agents
+  connect to instead of the ERP/CRM tools. Every write goes through
+  `/v1/mcp/tool-intercept`; allowed writes run with any corrected arguments and
+  the idempotency key, quarantined writes are held until approved
+  (`check_approval`), blocked writes never run, and each executed write's
+  receipt is linked into the audit packet.
+- **Policy compiler** (Phase 2, console > Policy compiler): upload a PDF or
+  text SOP; Claude extracts rules into a typed intermediate form, each with a
+  verbatim quote. Deterministic checks drop any rule whose quote or number is
+  not in the document; the rest compile into policy entries with a
+  plain-English explanation and generated boundary tests run through OPA. The
+  draft shows conflicts and which recent decisions would change. A *second*
+  policy admin approves, which publishes a new policy set version signed with
+  Ed25519. Future-dated rules keep the current rule in force until their
+  start date.
+- **Shadow-mode discovery** (Phase 3, console > Discovery): read past quotes
+  from Salesforce (REST/SOQL), Odoo (JSON-RPC) or a CSV export without
+  writing anything, map them to the canonical quote with a YAML connector
+  spec (transforms, ERP lookup tables, tokenized sensitive fields), and replay
+  them against the active policies. The Leakage and Exposure Report prices
+  each violation in dollars (margin given away below floor, receivables above
+  the credit line, discount above the cap) and breaks it down by policy,
+  brand, channel, AI agent versus person, and largest exposures, with a CSV
+  export. Mapping suggestions come from name and type rules, plus Claude when
+  an API key is set; a person confirms the spec before any run.
+- **Entity resolution** (Phase 4, console > Entities): customers and products
+  from different systems grouped into golden records. Shared tax id, DUNS,
+  LEI, GTIN or MPN joins records; different tax ids never merge; close names
+  go to a review queue, and reviewers' decisions are kept. Golden ids stay
+  stable across runs, and the crosswalk works as a connector lookup table.
+- **Lineage** (console > Lineage and evidence, or click an evaluation): one
+  graph from source record and agent, through the rules and policy version
+  (and the SOP it was compiled from), to the approval, the write and its
+  rollback, each box tied to its audit vault entry.
+- **Margin variance to cause** (console > Margin variance): the change in
+  gross margin between two periods split into volume, mix, price, cost, new
+  and dropped products, adding up exactly; the price effect is traced to the
+  agent or person and to the firewall outcome (e.g. an approved override).
+- **Rollback execution**: a rollback requested in UECP is picked up by the
+  MCP agent gateway, which runs the compensating write (idempotent per token)
+  and reports ROLLED_BACK or FAILED.
+- **Signed evidence export**: every audit record in a date window with a
+  signed manifest (Merkle root, chain anchor, chain status);
+  `scripts/verify_audit_export.py` checks it offline.
+- **Load test** (`scripts/load_test.py`, CI job `load`): steady-rate test of
+  evaluate + tool-intercept against Postgres, gated on p95 < 250 ms.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
   roll back to any earlier version. Every change is in the audit log.
-- **Web console** (`console/`, Next.js): overview, evaluations, approvals inbox
-  and policies with version history.
+- **Web console** (`console/`, Next.js): sign-in, overview, evaluations,
+  approvals inbox, a policy editor that previews which past decisions would
+  change before you publish, version history, and API client management.
+- **Sign-in and roles**: OIDC for people, OAuth2 client credentials for agents,
+  role-based permissions; approvals record who decided.
 - **Audit vault**: per-tenant SHA-256 hash chain, append-only in Postgres,
   tenant row-level security, chain verification and Merkle root.
+
+## Sign-in and roles
+
+Every call needs a bearer token (see ADR 004).
+
+- **People** use the console, which signs in with your identity provider
+  (OIDC). Configure the API with `UECP_OIDC_ISSUERS` and the console with
+  `NEXT_PUBLIC_OIDC_AUTHORITY` / `NEXT_PUBLIC_OIDC_CLIENT_ID`.
+- **AI agents and systems** use OAuth2 client credentials: an admin creates a
+  client in the console (*API clients*), and the agent exchanges its id and
+  secret at `POST /oauth/token`.
+- **Local development**: run the API with `UECP_DEV_LOGIN=true` and the console
+  with `NEXT_PUBLIC_UECP_DEV_LOGIN=true` to pick an email and roles on the
+  sign-in page. Never enable this in production.
+
+| Role | Can |
+|---|---|
+| `viewer`, `auditor` | Read evaluations, approvals, policies, audit packets |
+| `approver` | Read, and decide tickets routed to their email |
+| `approval_admin` | Read, and decide any ticket |
+| `policy_admin` | Read, preview and publish policy sets, roll back versions |
+| `agent` | Submit quotes and tool calls for evaluation (nothing else) |
+| `admin` | Everything except acting as an agent; manage API clients |
 
 ## Quick start
 
@@ -52,16 +127,24 @@ uv sync
 opa test policies/ -v
 uv run pytest -q            # API tests start OPA automatically
 
-# Run the edge API locally (in-memory audit vault)
+# Run the edge API locally (in-memory stores, dev sign-in on)
 opa run --server policies/uecp &
-uv run uvicorn uecp.api.app:create_app --factory --port 8443 &
-uv run python scripts/demo_agent.py
+UECP_DEV_LOGIN=true UECP_AUTH_SECRET=$(openssl rand -hex 32) \
+  uv run uvicorn uecp.api.app:create_app --factory --port 8443 &
 ```
 
 Console (in another terminal):
 
 ```sh
-cd console && npm install && npm run dev   # http://localhost:3000
+cd console && npm install
+NEXT_PUBLIC_UECP_DEV_LOGIN=true npm run dev   # http://localhost:3000
+```
+
+Sign in as an `admin`, create an API client with the `agent` role under
+*API clients*, then run the demo agent with it:
+
+```sh
+UECP_CLIENT_ID=cli_... UECP_CLIENT_SECRET=uecs_... uv run python scripts/demo_agent.py
 ```
 
 Or with Docker (Postgres + pgvector, OPA, NATS, edge API, console on :3000):
@@ -87,15 +170,39 @@ Offer 15% off ($357.00/unit) -> HARD_BLOCK in 2 ms
 
 ## API
 
-All calls send `X-Tenant-Id` (placeholder until mTLS + OAuth2 client credentials).
+All calls except `/healthz`, `/oauth/token` and the Slack webhook need
+`Authorization: Bearer <token>`.
 
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/v1/firewall/evaluate` | Evaluate a canonical `CommercialQuote` before it is committed |
 | POST | `/v1/mcp/tool-intercept` | Check an AI agent's ERP/CRM write tool call before it runs |
+| GET | `/v1/mcp/tickets/{id}` | Approval status for an agent waiting on a quarantined write |
+| POST | `/v1/mcp/executions/{evaluation_id}` | Link an allowed write to the target system's receipt |
 | POST | `/v1/writes/rollback/{token}` | Request the compensating action for an allowed write |
 | GET | `/v1/audit/packets/{evaluation_id}` | Audit records for one evaluation |
 | GET | `/v1/audit/verify` | Recompute the tenant's hash chain; returns Merkle root |
+| POST | `/oauth/token` | OAuth2 client credentials for agents and systems |
+| GET | `/v1/me` | The signed-in caller, tenant, roles and permissions |
+| GET/POST | `/v1/clients` | List / create API clients (admin) |
+| POST | `/v1/clients/{id}/disable` | Disable an API client (admin) |
+| POST | `/v1/policies/compile` | Compile an SOP (text or base64 PDF) into a reviewable draft |
+| GET | `/v1/policies/drafts`, `/v1/policies/drafts/{id}` | Compiler drafts |
+| POST | `/v1/policies/drafts/{id}/review` | Approve (publish + sign) or reject a draft; not by its uploader |
+| GET | `/v1/policies/signing-key` | Public key that verifies policy signatures |
+| POST | `/v1/policies/preview` | Conflicts + which recent decisions a draft would change |
+| POST | `/v1/connectors/suggest-mapping` | Suggested field mappings and a draft YAML spec for a source |
+| POST | `/v1/connectors/preview` | Apply a spec to a few source rows; canonical objects or errors |
+| POST | `/v1/discovery/runs` | Read-only pull + replay; stores a Leakage and Exposure Report |
+| GET | `/v1/discovery/runs`, `/v1/discovery/runs/{id}`, `/v1/discovery/runs/{id}.csv` | Reports and findings export |
+| POST | `/v1/entities/resolve` | Match parties or SKUs across systems into golden records |
+| GET | `/v1/entities/{kind}`, `/v1/entities/{kind}/crosswalk` | Current golden records; source id to golden id |
+| POST | `/v1/entities/{kind}/review` | Confirm or reject a suggested match |
+| GET | `/v1/lineage/{evaluation_id}` | Lineage graph for one decision |
+| GET | `/v1/variance` | Margin change between two periods, by effect and cause |
+| GET | `/v1/writes/rollback/{token}` | Rollback status |
+| GET | `/v1/mcp/rollbacks`, POST `/v1/mcp/rollbacks/{token}/result` | Gateway picks up and reports rollbacks |
+| GET | `/v1/audit/export?from=&to=` | Signed evidence bundle |
 | GET | `/v1/evaluations` | Recent evaluations, newest first (console) |
 | GET | `/v1/approvals` | List approval tickets (`?status=PENDING`) |
 | POST | `/v1/approvals/{id}/decision` | Approve or reject a quarantined transaction |
@@ -115,6 +222,15 @@ src/uecp/policy/       policy store + OPA client
 src/uecp/firewall/     evaluation service + approvals
 src/uecp/audit/        hash-chained audit vault (memory + Postgres)
 src/uecp/api/          FastAPI edge API
+src/uecp/agent_gateway/ MCP server that routes agent write tools through UECP
+src/uecp/compiler/     SOP -> rules: extraction, checks, compile, drafts, signing
+src/uecp/connectors/   YAML mapping contract, transforms, read-only adapters, mapping suggestions
+src/uecp/entities/     entity resolution (golden records, crosswalk)
+src/uecp/lineage/      lineage graph from the audit vault
+src/uecp/variance/     price / volume / mix / cost decomposition with attribution
+src/uecp/discovery/    replay of historical records and the Leakage and Exposure Report
+fixtures/connectors/   sample Salesforce quote export, its mapping spec and ERP lookup tables
+fixtures/sops/         gold SOP suite for the compiler (expected rules)
 policies/uecp/         Rego rules and Rego unit tests
 policies/tenants/      per-tenant policy sets and agent tool autonomy caps (JSON)
 fixtures/reference/    per-tenant standard costs and plant inventory (until connectors)
@@ -127,21 +243,85 @@ docs/adr/              architecture decision records
 
 ## Slack setup
 
-1. Create a Slack app with the `chat:write` bot scope and install it to your
-   workspace. Invite the bot to each approval channel.
+1. Create a Slack app with the `chat:write`, `users:read` and
+   `users:read.email` bot scopes and install it to your workspace. Invite the
+   bot to each approval channel.
 2. Under *Interactivity*, set the request URL to
    `https://<your-edge-host>/v1/integrations/slack/actions`.
 3. Set `UECP_SLACK_BOT_TOKEN` (xoxb-…) and `UECP_SLACK_SIGNING_SECRET` for the
-   edge API, and use `slack://<channel_id>` entries in policy `approvers`.
+   edge API. Use email addresses (direct-message cards) and/or
+   `slack://<channel_id>` entries in policy `approvers`.
+4. A click counts only when the clicker's Slack email is a named approver on
+   the ticket, or is listed in the policy set's `approval_admins`. If the bot
+   cannot read emails, set `UECP_SLACK_USER_MAP` to a JSON object of Slack
+   user id to email, e.g. `{"U04ABC": "vp.finance@example.com"}`.
 
-Anyone in the routed channel can approve for now; mapping Slack users to named
-approvers arrives with single sign-on.
+## Connecting an AI agent (MCP)
 
-## Next increments (Phase 1)
+Create an API client with the `agent` role (console > API clients), then
+point the agent's MCP configuration at the gateway instead of at the ERP/CRM
+tools:
 
-1. An MCP server wrapper so off-the-shelf agents reach ERP/CRM tools only
-   through the interceptor.
-2. Authentication: OIDC sign-in for the console, OAuth2 client credentials
-   for agents, replacing the `X-Tenant-Id` header.
-3. Policy editing in the console (today: publish via the API).
-4. Load test in CI against the 250 ms p95 budget under concurrency.
+```json
+{
+  "mcpServers": {
+    "uecp": {
+      "command": "uv",
+      "args": ["run", "uecp-mcp", "--url", "http://localhost:8443", "--mode", "DRAFT_L2"],
+      "env": { "UECP_CLIENT_ID": "cli_...", "UECP_CLIENT_SECRET": "uecs_..." }
+    }
+  }
+}
+```
+
+Tools: `crm_commit_quote`, `erp_create_intercompany_sto`, `check_approval`.
+For remote agents run `uecp-mcp --transport streamable-http --port 8765`.
+Writes go to a sandbox executor (set `UECP_SANDBOX_LOG` to keep a JSONL
+trail) until write-back connectors land.
+
+## Policy compiler setup
+
+Rule extraction calls Claude (`claude-opus-5-5` by default, override with
+`UECP_COMPILER_MODEL`). On the edge host either run `ant auth login` or set
+`ANTHROPIC_API_KEY`. Set `UECP_POLICY_SIGNING_KEY` to an Ed25519 private key
+(PEM) so signatures survive restarts:
+
+```bash
+openssl genpkey -algorithm ed25519 -out policy-signing.pem
+export UECP_POLICY_SIGNING_KEY="$(cat policy-signing.pem)"
+```
+
+Without API access, `UECP_COMPILER_RECORDED_DIR=fixtures/sops/recorded`
+replays the reference extractions for the sample SOPs in `fixtures/sops/`.
+`scripts/eval_compiler.py` measures a model's precision and recall on that
+suite (target: 98% precision).
+
+## Discovery setup
+
+Try it with the sample data: in the console open Discovery, choose
+`fixtures/connectors/salesforce_quote_lines.csv`, paste
+`fixtures/connectors/salesforce_quote.yaml` as the spec, and run with
+`UECP_LOOKUP_DIR=fixtures/connectors/lookups` set on the API. The sample
+includes the CDM worked example Q-904821 ($5,700 below the 22% floor).
+
+For live pulls, send a `salesforce` source (instance URL + access token of a
+read-only integration user) or an `odoo` source (URL, database, user,
+password) to `POST /v1/discovery/runs`. Credentials are used once and never
+stored. The API only connects to `https` hosts ending in
+`UECP_CONNECTOR_HOST_SUFFIXES` (default `salesforce.com,force.com,odoo.com`).
+CRMs rarely hold landed cost or receivables, so specs fill those from ERP
+lookup tables (`UECP_LOOKUP_DIR/<NAME>.json`, or inline `lookups` in the
+request). Fields listed in `privacy_guardrails.tokenize_fields` are replaced by
+a keyed HMAC token (`UECP_TOKENIZATION_KEY`) before mapping.
+
+## Performance
+
+```bash
+uv run uvicorn uecp.api.app:create_app --factory --port 8443 --workers 4
+uv run python scripts/load_test.py --dev-login --rate 100 --requests 3000 --concurrency 64
+```
+
+On a 4-core dev container with Postgres 16: at 100-200 requests/s, p95 is
+10-13 ms end to end (server-side processing p95 about 6 ms). One worker
+process tops out around 140 requests/s, so run several workers per edge node.
+Database connections are pooled (`UECP_DB_POOL_MAX`, default 20 per worker).

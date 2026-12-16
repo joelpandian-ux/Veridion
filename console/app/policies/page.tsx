@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
+import { useCan } from "@/lib/session";
 import { usePoll } from "@/lib/usePoll";
+import { PolicyEditor } from "./editor";
 import { Badge, ErrorNote, when } from "@/lib/ui";
 
 const load = () => Promise.all([api.policies(), api.policyVersions()]);
@@ -16,14 +18,15 @@ const SEVERITY_TONE: Record<string, "ok" | "warn" | "bad" | "muted"> = {
 
 export default function Policies() {
   const { data, error, reload } = usePoll(load, 10000);
-  const [by, setBy] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const canWrite = useCan("policy_write");
   const [set, versions] = data ?? [null, []];
 
   const activate = async (v: number) => {
     setBusy(true);
     try {
-      await api.activate(v, by);
+      await api.activate(v);
       await reload();
     } finally {
       setBusy(false);
@@ -43,7 +46,31 @@ export default function Policies() {
       </p>
       <ErrorNote error={error} />
 
-      {set ? (
+      {set?.conflicts.map((c, i) => (
+        <div key={i} className="warnbox">
+          {c.message}
+        </div>
+      ))}
+
+      {set && canWrite && !editing ? (
+        <div className="toolbar">
+          <button className="primary" onClick={() => setEditing(true)}>
+            Edit policies
+          </button>
+        </div>
+      ) : null}
+
+      {set && editing ? (
+        <PolicyEditor
+          set={set}
+          onDone={() => {
+            setEditing(false);
+            void reload();
+          }}
+        />
+      ) : null}
+
+      {set && !editing ? (
         <table>
           <thead>
             <tr>
@@ -117,10 +144,6 @@ export default function Policies() {
       ) : null}
 
       <h2>Version history</h2>
-      <div className="row" style={{ marginBottom: 12 }}>
-        <label htmlFor="by">Acting as</label>
-        <input id="by" placeholder="you@company.com" value={by} onChange={(e) => setBy(e.target.value)} />
-      </div>
       <table>
         <thead>
           <tr>
@@ -143,8 +166,8 @@ export default function Policies() {
               <td>{v.note ?? "—"}</td>
               <td className="mono">{v.content_hash.slice(0, 12)}</td>
               <td>
-                {v.active ? null : (
-                  <button disabled={busy || !by} onClick={() => activate(v.version)}>
+                {v.active || !canWrite ? null : (
+                  <button disabled={busy} onClick={() => activate(v.version)}>
                     Make active
                   </button>
                 )}

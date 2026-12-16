@@ -1,0 +1,9 @@
+vendor,instance,native_id,name,country,tax_id,duns
+salesforce,na-prod-01,001A00000PTY884120,"Acme Industrial Valves, Inc.",US,98-1110001,
+sap_s4hana,prd-100,0000100200,ACME INDUSTRIAL VALVES,US,98-1110001,
+odoo,main,9,Acme Ind. Valve Company,US,,
+salesforce,na-prod-01,001A00000PTY550010,Acme Industrial Valves GmbH,DE,DE811907980,
+sap_s4hana,prd-100,0000300400,Globex Pumps Pvt Ltd,IN,,650123456
+salesforce,na-prod-01,001A00000PTY300400,Globex Pumping Solutions,IN,,
+salesforce,na-prod-01,001A00000PTY100200,Initech Fluid Systems LLC,US,,
+sap_s4hana,prd-100,0000772001,INITECH FLUID SYSTEMS,US,,

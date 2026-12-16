@@ -1,0 +1,13 @@
+Intercompany Transfer Pricing and Stock Movement Standard (TP-02, rev. 4)
+
+Under the OECD arm's length principle, every intercompany stock transfer
+must be priced at no less than a 6.5% markup on standard cost. Transfer
+orders priced below this are automatically repriced to the minimum by the
+control system.
+
+A stock transfer must never leave the supplying plant below its safety
+stock level unless the Global Supply Chain VP (global_supply_chain_vp@example.com)
+approves it.
+
+Transfers to the receiving plant PL_IN_04 during the 2027 monsoon season
+should be planned two weeks in advance.

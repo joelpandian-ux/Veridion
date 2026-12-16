@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import AbstractContextManager
 from typing import Any
 
 import psycopg
@@ -18,7 +19,7 @@ class PostgresAuditVault:
     def migrate(self) -> None:
         db.migrate(self.dsn)
 
-    def _tx(self, tenant_id: str) -> psycopg.Connection[dict[str, Any]]:
+    def _tx(self, tenant_id: str) -> AbstractContextManager[psycopg.Connection[dict[str, Any]]]:
         return db.tenant_tx(self.dsn, tenant_id)
 
     def append(self, tenant_id: str, kind: str, ref_id: str, payload: dict[str, Any]) -> AuditEntry:

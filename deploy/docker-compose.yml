@@ -38,9 +38,17 @@ services:
       UECP_DATABASE_URL: postgresql://uecp_app:uecp-app-dev-only@postgres:5432/uecp
       UECP_RUN_MIGRATIONS: "false"
       UECP_CORS_ORIGINS: http://localhost:3000
+      # Worker processes (uvicorn reads WEB_CONCURRENCY); one worker tops out near 140 req/s.
+      WEB_CONCURRENCY: "2"
+      # Local stack only: dev sign-in and a fixed signing secret. Change both for anything real.
+      UECP_DEV_LOGIN: "true"
+      UECP_AUTH_SECRET: ${UECP_AUTH_SECRET:-local-dev-secret-change-me-local-dev-secret}
       # Optional Slack approval cards: set these in your shell or a .env file.
       UECP_SLACK_BOT_TOKEN: ${UECP_SLACK_BOT_TOKEN:-}
       UECP_SLACK_SIGNING_SECRET: ${UECP_SLACK_SIGNING_SECRET:-}
+      # Policy compiler: Claude API key, and an Ed25519 PEM key for signing policy versions.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      UECP_POLICY_SIGNING_KEY: ${UECP_POLICY_SIGNING_KEY:-}
     ports: ["8443:8443"]
     depends_on:
       postgres: { condition: service_healthy }
@@ -52,7 +60,7 @@ services:
       args:
         # Baked into the browser bundle at build time.
         NEXT_PUBLIC_UECP_API_URL: http://localhost:8443
-        NEXT_PUBLIC_UECP_TENANT: tnt_global_mfg_retail_01
+        NEXT_PUBLIC_UECP_DEV_LOGIN: "true"
     ports: ["3000:3000"]
     depends_on: [edge]
 

@@ -69,22 +69,130 @@ def test_policy_store_seeds_publishes_and_activates() -> None:
 
 
 def test_full_app_on_postgres(opa_url: str, spec_quote: dict[str, Any]) -> None:
+    from conftest import ALL, TEST_SECRET, bearer
+
     from uecp.api.app import create_app
     from uecp.config import Settings
 
     assert DSN
-    settings = Settings(opa_url=opa_url, database_url=DSN, policy_dir=ROOT / "policies")
+    settings = Settings(
+        opa_url=opa_url, database_url=DSN, policy_dir=ROOT / "policies", auth_secret=TEST_SECRET
+    )
     client = TestClient(create_app(settings))
-    H = {"X-Tenant-Id": spec_quote["tenant_id"]}
+    H = bearer(ALL, tenant=spec_quote["tenant_id"])
+    # The database may hold earlier versions for this tenant: publish the seed file as current.
+    import json as _json
+
+    seed = _json.loads(
+        (ROOT / "policies" / "tenants" / f"{spec_quote['tenant_id']}.json").read_text()
+    )
+    r = client.post("/v1/policies", json={"policy_set": seed, "note": "test reset"}, headers=H)
+    assert r.status_code == 200, r.text
     ev = client.post("/v1/firewall/evaluate", json=spec_quote, headers=H).json()
     assert ev["decision"] == "QUARANTINE_APPROVAL_REQUIRED"
     ticket = ev["remediation_workflow"]["approval_ticket_id"]
     r = client.post(
         f"/v1/approvals/{ticket}/decision",
-        json={"approve": False, "approver": "vp@example.com", "reason": "too thin"},
+        json={"approve": False, "reason": "too thin"},
         headers=H,
     )
     assert r.json()["status"] == "REJECTED"
     rows = client.get("/v1/evaluations?limit=5", headers=H).json()
     assert rows[0]["evaluation_id"] == ev["evaluation_id"]
     assert client.get("/v1/audit/verify", headers=H).json()["intact"] is True
+
+
+def test_client_store_roundtrip() -> None:
+    from uecp.auth.clients import PostgresClientStore
+
+    assert DSN
+    store = PostgresClientStore(DSN)
+    tenant = f"t_{uuid.uuid4().hex[:8]}"
+    c, secret = store.create(tenant, "agent", ["agent"], "tester")
+    assert store.authenticate(c.client_id, secret) is not None
+    assert store.authenticate(c.client_id, "wrong") is None
+    assert store.authenticate("cli_missing", secret) is None
+    assert [x.client_id for x in store.list(tenant)] == [c.client_id]
+    assert store.list("someone_else") == []
+    store.disable(tenant, c.client_id)
+    assert store.authenticate(c.client_id, secret) is None
+
+
+def test_draft_store_roundtrip_and_tenant_isolation() -> None:
+    from uecp.compiler import PolicyDraft, PostgresDraftStore
+
+    assert DSN
+    store = PostgresDraftStore(DSN)
+    tenant = f"t_{uuid.uuid4().hex[:8]}"
+    d = PolicyDraft(
+        draft_id=f"pdr_{uuid.uuid4().hex[:8]}",
+        tenant_id=tenant,
+        created_at="2026-12-16T00:00:00+00:00",
+        created_by="a@example.com",
+        created_by_subject="dev:a@example.com",
+        filename="sop.txt",
+        document_sha256="0" * 64,
+        document_text="text",
+        extractor="recorded",
+        base_version=1,
+        result={"summary": {"compiled": 1}},
+        policy_set={"policies": []},
+    )
+    store.save(d)
+    assert store.get(tenant, d.draft_id).document_text == "text"
+    assert [x.draft_id for x in store.list(tenant)] == [d.draft_id]
+    with pytest.raises(KeyError):
+        store.get("other_tenant", d.draft_id)
+    r = store.review(tenant, d.draft_id, "APPROVED", {"reviewed_by": "b@example.com"})
+    assert r.status == "APPROVED" and r.reviewed_at
+    with pytest.raises(ValueError):
+        store.review(tenant, d.draft_id, "REJECTED", {})
+    a = store.attach(tenant, d.draft_id, {"published_version": 2})
+    assert store.get(tenant, d.draft_id).published_version == 2 == a.published_version
+
+
+def test_discovery_run_store_roundtrip() -> None:
+    from uecp.discovery.runs import DiscoveryRun, PostgresRunStore
+
+    assert DSN
+    store = PostgresRunStore(DSN)
+    tenant = f"tnt_{uuid.uuid4().hex[:8]}"
+    run = DiscoveryRun(
+        run_id=f"disc_{uuid.uuid4().hex}",
+        tenant_id=tenant,
+        created_at="2026-12-16T00:00:00",
+        created_by="tester",
+        source={"kind": "csv"},
+        spec_yaml="connector_spec: {}",
+        report={"totals": {"quotes_evaluated": 1}},
+    )
+    store.save(run, "native_id\nQ-1\n")
+    assert store.get(tenant, run.run_id) == run
+    assert store.csv(tenant, run.run_id) == "native_id\nQ-1\n"
+    assert [r.run_id for r in store.list(tenant)] == [run.run_id]
+    with pytest.raises(KeyError):
+        store.get("tnt_other", run.run_id)
+
+
+def test_resolution_store_latest_wins() -> None:
+    from uecp.entities.store import PostgresResolutionStore, StoredResolution
+
+    assert DSN
+    store = PostgresResolutionStore(DSN)
+    tenant = f"tnt_{uuid.uuid4().hex[:8]}"
+    for i in range(2):
+        store.save(
+            StoredResolution(
+                resolution_id=f"res_{i}_{uuid.uuid4().hex[:6]}",
+                tenant_id=tenant,
+                kind="party",
+                created_at=f"2026-12-16T00:00:0{i}",
+                created_by="t",
+                records=[],
+                decisions=[],
+                result={"n": i},
+            )
+        )
+    latest = store.latest(tenant, "party")
+    assert latest is not None and latest.result == {"n": 1}
+    assert store.latest(tenant, "sku") is None

@@ -1,0 +1,35 @@
+{
+  "document": "apex_pricing_sop.txt",
+  "rules": [
+    {
+      "rule_type": "margin_floor",
+      "threshold_pct": 24,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": "APEX_PRO",
+      "channel": "B2B_DIRECT",
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null
+    },
+    {
+      "rule_type": "max_discount",
+      "threshold_pct": 25,
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "brand_code": "APEX_PRO",
+      "channel": "B2B_DIRECT",
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": null
+    },
+    {
+      "rule_type": "max_discount",
+      "threshold_pct": 15,
+      "severity": "HARD_BLOCK",
+      "brand_code": "APEX_PRO",
+      "channel": null,
+      "uecp_entity_id": null,
+      "jurisdiction": null,
+      "actor_type": "AI_AGENT"
+    }
+  ]
+}
