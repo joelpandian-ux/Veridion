@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import ALL, TEST_SECRET, bearer
 from fastapi.testclient import TestClient
 
 from uecp.api.app import create_app
@@ -15,13 +16,15 @@ from uecp.firewall.service import Autonomy
 
 ROOT = Path(__file__).resolve().parents[1]
 TENANT = "tnt_global_mfg_retail_01"
-H = {"X-Tenant-Id": TENANT}
+H = bearer(ALL)
 URL = "/v1/mcp/tool-intercept"
 
 
 @pytest.fixture
 def client(opa_url: str) -> TestClient:
-    settings = Settings(opa_url=opa_url, database_url=None, policy_dir=ROOT / "policies")
+    settings = Settings(
+        opa_url=opa_url, database_url=None, policy_dir=ROOT / "policies", auth_secret=TEST_SECRET
+    )
     return TestClient(create_app(settings, vault=InMemoryAuditVault()))
 
 

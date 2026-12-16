@@ -38,6 +38,9 @@ services:
       UECP_DATABASE_URL: postgresql://uecp_app:uecp-app-dev-only@postgres:5432/uecp
       UECP_RUN_MIGRATIONS: "false"
       UECP_CORS_ORIGINS: http://localhost:3000
+      # Local stack only: dev sign-in and a fixed signing secret. Change both for anything real.
+      UECP_DEV_LOGIN: "true"
+      UECP_AUTH_SECRET: ${UECP_AUTH_SECRET:-local-dev-secret-change-me-local-dev-secret}
       # Optional Slack approval cards: set these in your shell or a .env file.
       UECP_SLACK_BOT_TOKEN: ${UECP_SLACK_BOT_TOKEN:-}
       UECP_SLACK_SIGNING_SECRET: ${UECP_SLACK_SIGNING_SECRET:-}
@@ -52,7 +55,7 @@ services:
       args:
         # Baked into the browser bundle at build time.
         NEXT_PUBLIC_UECP_API_URL: http://localhost:8443
-        NEXT_PUBLIC_UECP_TENANT: tnt_global_mfg_retail_01
+        NEXT_PUBLIC_UECP_DEV_LOGIN: "true"
     ports: ["3000:3000"]
     depends_on: [edge]
 

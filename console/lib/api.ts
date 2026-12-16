@@ -1,7 +1,51 @@
 // Thin client for the UECP edge API.
 
+import { getToken } from "./auth";
+
 export const API_URL = process.env.NEXT_PUBLIC_UECP_API_URL ?? "http://localhost:8443";
-export const TENANT = process.env.NEXT_PUBLIC_UECP_TENANT ?? "tnt_global_mfg_retail_01";
+
+export class Unauthorized extends Error {}
+export class Forbidden extends Error {}
+
+export interface Me {
+  subject: string;
+  email: string | null;
+  tenant_id: string;
+  kind: "user" | "client";
+  roles: string[];
+  permissions: string[];
+}
+
+export interface ApiClient {
+  client_id: string;
+  tenant_id: string;
+  name: string;
+  roles: string[];
+  created_at: string;
+  created_by: string;
+  disabled: boolean;
+  client_secret?: string;
+}
+
+export interface Conflict {
+  kind: string;
+  policies: string[];
+  message: string;
+}
+
+export interface PreviewResult {
+  conflicts: Conflict[];
+  replayed: number;
+  changed: number;
+  changes: {
+    evaluation_id: string;
+    recorded_at: string;
+    object: string;
+    before: Decision;
+    after: Decision;
+    violations_after: string[];
+  }[];
+}
 
 export type Decision =
   | "ALLOW_COMMIT"
@@ -60,8 +104,10 @@ export interface PolicySet {
   version: number;
   fail_mode: "open" | "closed";
   policies: Policy[];
+  price_increment: string;
   tools: Record<string, { max_level: string; l3_max_value_usd: string | null; l2_approvers: string[] }>;
   rego_ref: string;
+  conflicts: Conflict[];
 }
 
 export interface PolicyVersion {
@@ -81,11 +127,18 @@ export interface AuditVerify {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", "X-Tenant-Id": TENANT, ...init?.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...init?.headers,
+    },
     cache: "no-store",
   });
+  if (res.status === 401) throw new Unauthorized("Your session has expired. Sign in again.");
+  if (res.status === 403) throw new Forbidden((await res.json()).detail ?? "Not allowed");
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
@@ -94,20 +147,38 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  me: () => request<Me>("/v1/me"),
+  devLogin: (email: string, tenant_id: string, roles: string[]) =>
+    request<{ access_token: string }>("/v1/dev/login", {
+      method: "POST",
+      body: JSON.stringify({ email, tenant_id, roles }),
+    }),
   evaluations: (limit = 100) => request<EvaluationSummary[]>(`/v1/evaluations?limit=${limit}`),
   approvals: (status?: ApprovalTicket["status"]) =>
     request<ApprovalTicket[]>(`/v1/approvals${status ? `?status=${status}` : ""}`),
-  decide: (ticketId: string, approve: boolean, approver: string, reason: string) =>
+  decide: (ticketId: string, approve: boolean, reason: string) =>
     request<ApprovalTicket>(`/v1/approvals/${encodeURIComponent(ticketId)}/decision`, {
       method: "POST",
-      body: JSON.stringify({ approve, approver, reason: reason || null }),
+      body: JSON.stringify({ approve, reason: reason || null }),
     }),
   policies: () => request<PolicySet>("/v1/policies"),
   policyVersions: () => request<PolicyVersion[]>("/v1/policies/versions"),
-  activate: (version: number, by: string) =>
-    request<PolicyVersion>(
-      `/v1/policies/versions/${version}/activate?activated_by=${encodeURIComponent(by)}`,
-      { method: "POST" },
-    ),
+  activate: (version: number) =>
+    request<PolicyVersion>(`/v1/policies/versions/${version}/activate`, { method: "POST" }),
+  preview: (policy_set: unknown) =>
+    request<PreviewResult>("/v1/policies/preview", {
+      method: "POST",
+      body: JSON.stringify({ policy_set }),
+    }),
+  publish: (policy_set: unknown, note: string) =>
+    request<PolicyVersion>("/v1/policies", {
+      method: "POST",
+      body: JSON.stringify({ policy_set, note: note || null }),
+    }),
+  clients: () => request<ApiClient[]>("/v1/clients"),
+  createClient: (name: string, roles: string[]) =>
+    request<ApiClient>("/v1/clients", { method: "POST", body: JSON.stringify({ name, roles }) }),
+  disableClient: (id: string) =>
+    request<ApiClient>(`/v1/clients/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   verify: () => request<AuditVerify>("/v1/audit/verify"),
 };

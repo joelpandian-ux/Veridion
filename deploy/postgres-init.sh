@@ -11,4 +11,6 @@ GRANT SELECT, INSERT, UPDATE ON audit_heads TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON approval_tickets TO uecp_app;
 GRANT USAGE ON SEQUENCE approval_ticket_seq TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON policy_sets TO uecp_app;
+GRANT SELECT, INSERT, UPDATE ON api_clients TO uecp_app;
+GRANT EXECUTE ON FUNCTION api_client_lookup(text) TO uecp_app;
 SQL

@@ -37,10 +37,36 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
   card is replaced with the outcome.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
   roll back to any earlier version. Every change is in the audit log.
-- **Web console** (`console/`, Next.js): overview, evaluations, approvals inbox
-  and policies with version history.
+- **Web console** (`console/`, Next.js): sign-in, overview, evaluations,
+  approvals inbox, a policy editor that previews which past decisions would
+  change before you publish, version history, and API client management.
+- **Sign-in and roles**: OIDC for people, OAuth2 client credentials for agents,
+  role-based permissions; approvals record who decided.
 - **Audit vault**: per-tenant SHA-256 hash chain, append-only in Postgres,
   tenant row-level security, chain verification and Merkle root.
+
+## Sign-in and roles
+
+Every call needs a bearer token (see ADR 004).
+
+- **People** use the console, which signs in with your identity provider
+  (OIDC). Configure the API with `UECP_OIDC_ISSUERS` and the console with
+  `NEXT_PUBLIC_OIDC_AUTHORITY` / `NEXT_PUBLIC_OIDC_CLIENT_ID`.
+- **AI agents and systems** use OAuth2 client credentials: an admin creates a
+  client in the console (*API clients*), and the agent exchanges its id and
+  secret at `POST /oauth/token`.
+- **Local development**: run the API with `UECP_DEV_LOGIN=true` and the console
+  with `NEXT_PUBLIC_UECP_DEV_LOGIN=true` to pick an email and roles on the
+  sign-in page. Never enable this in production.
+
+| Role | Can |
+|---|---|
+| `viewer`, `auditor` | Read evaluations, approvals, policies, audit packets |
+| `approver` | Read, and decide tickets routed to their email |
+| `approval_admin` | Read, and decide any ticket |
+| `policy_admin` | Read, preview and publish policy sets, roll back versions |
+| `agent` | Submit quotes and tool calls for evaluation (nothing else) |
+| `admin` | Everything except acting as an agent; manage API clients |
 
 ## Quick start
 
@@ -52,16 +78,24 @@ uv sync
 opa test policies/ -v
 uv run pytest -q            # API tests start OPA automatically
 
-# Run the edge API locally (in-memory audit vault)
+# Run the edge API locally (in-memory stores, dev sign-in on)
 opa run --server policies/uecp &
-uv run uvicorn uecp.api.app:create_app --factory --port 8443 &
-uv run python scripts/demo_agent.py
+UECP_DEV_LOGIN=true UECP_AUTH_SECRET=$(openssl rand -hex 32) \
+  uv run uvicorn uecp.api.app:create_app --factory --port 8443 &
 ```
 
 Console (in another terminal):
 
 ```sh
-cd console && npm install && npm run dev   # http://localhost:3000
+cd console && npm install
+NEXT_PUBLIC_UECP_DEV_LOGIN=true npm run dev   # http://localhost:3000
+```
+
+Sign in as an `admin`, create an API client with the `agent` role under
+*API clients*, then run the demo agent with it:
+
+```sh
+UECP_CLIENT_ID=cli_... UECP_CLIENT_SECRET=uecs_... uv run python scripts/demo_agent.py
 ```
 
 Or with Docker (Postgres + pgvector, OPA, NATS, edge API, console on :3000):
@@ -87,7 +121,8 @@ Offer 15% off ($357.00/unit) -> HARD_BLOCK in 2 ms
 
 ## API
 
-All calls send `X-Tenant-Id` (placeholder until mTLS + OAuth2 client credentials).
+All calls except `/healthz`, `/oauth/token` and the Slack webhook need
+`Authorization: Bearer <token>`.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -96,6 +131,11 @@ All calls send `X-Tenant-Id` (placeholder until mTLS + OAuth2 client credentials
 | POST | `/v1/writes/rollback/{token}` | Request the compensating action for an allowed write |
 | GET | `/v1/audit/packets/{evaluation_id}` | Audit records for one evaluation |
 | GET | `/v1/audit/verify` | Recompute the tenant's hash chain; returns Merkle root |
+| POST | `/oauth/token` | OAuth2 client credentials for agents and systems |
+| GET | `/v1/me` | The signed-in caller, tenant, roles and permissions |
+| GET/POST | `/v1/clients` | List / create API clients (admin) |
+| POST | `/v1/clients/{id}/disable` | Disable an API client (admin) |
+| POST | `/v1/policies/preview` | Conflicts + which recent decisions a draft would change |
 | GET | `/v1/evaluations` | Recent evaluations, newest first (console) |
 | GET | `/v1/approvals` | List approval tickets (`?status=PENDING`) |
 | POST | `/v1/approvals/{id}/decision` | Approve or reject a quarantined transaction |
@@ -141,7 +181,5 @@ approvers arrives with single sign-on.
 
 1. An MCP server wrapper so off-the-shelf agents reach ERP/CRM tools only
    through the interceptor.
-2. Authentication: OIDC sign-in for the console, OAuth2 client credentials
-   for agents, replacing the `X-Tenant-Id` header.
-3. Policy editing in the console (today: publish via the API).
-4. Load test in CI against the 250 ms p95 budget under concurrency.
+2. Map Slack users to named approvers via the identity provider.
+3. Load test in CI against the 250 ms p95 budget under concurrency.

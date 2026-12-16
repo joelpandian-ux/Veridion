@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import ALL, TEST_SECRET, bearer
 from fastapi.testclient import TestClient
 
 from uecp.api.app import create_app
@@ -15,11 +16,13 @@ from uecp.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 TENANT = "tnt_global_mfg_retail_01"
-H = {"X-Tenant-Id": TENANT}
+H = bearer(ALL)
 
 
 def _client(opa_url: str) -> TestClient:
-    settings = Settings(opa_url=opa_url, database_url=None, policy_dir=ROOT / "policies")
+    settings = Settings(
+        opa_url=opa_url, database_url=None, policy_dir=ROOT / "policies", auth_secret=TEST_SECRET
+    )
     return TestClient(create_app(settings, vault=InMemoryAuditVault()))
 
 
@@ -83,7 +86,7 @@ def test_other_brand_not_subject_to_apex_floor(
 
 
 def test_tenant_mismatch_forbidden(client: TestClient, spec_quote: dict[str, Any]) -> None:
-    r = client.post("/v1/firewall/evaluate", json=spec_quote, headers={"X-Tenant-Id": "other"})
+    r = client.post("/v1/firewall/evaluate", json=spec_quote, headers=bearer(ALL, tenant="other"))
     assert r.status_code == 403
 
 
@@ -106,7 +109,7 @@ def test_audit_packet_and_chain(client: TestClient, spec_quote: dict[str, Any]) 
     assert payload["response"]["decision"] == "QUARANTINE_APPROVAL_REQUIRED"
     assert any("gross margin" in line for line in payload["simulation_trace"])
     assert client.get("/v1/audit/packets/nope", headers=H).status_code == 404
-    other = {"X-Tenant-Id": "someone_else"}
+    other = bearer(ALL, tenant="someone_else")
     assert client.get(f"/v1/audit/packets/{ev['evaluation_id']}", headers=other).status_code == 404
     verify = client.get("/v1/audit/verify", headers=H).json()
     assert verify["intact"] is True and verify["entries"] == 1
@@ -118,7 +121,7 @@ def test_approval_flow(client: TestClient, spec_quote: dict[str, Any]) -> None:
     assert [t["approval_ticket_id"] for t in client.get("/v1/approvals", headers=H).json()] == [
         ticket
     ]
-    body = {"approve": True, "approver": "regional_vp_finance@example.com", "reason": "strategic"}
+    body = {"approve": True, "reason": "strategic"}
     r = client.post(f"/v1/approvals/{ticket}/decision", json=body, headers=H)
     assert r.status_code == 200 and r.json()["status"] == "APPROVED"
     assert client.post(f"/v1/approvals/{ticket}/decision", json=body, headers=H).status_code == 409

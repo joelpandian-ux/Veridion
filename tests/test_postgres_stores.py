@@ -69,22 +69,50 @@ def test_policy_store_seeds_publishes_and_activates() -> None:
 
 
 def test_full_app_on_postgres(opa_url: str, spec_quote: dict[str, Any]) -> None:
+    from conftest import ALL, TEST_SECRET, bearer
+
     from uecp.api.app import create_app
     from uecp.config import Settings
 
     assert DSN
-    settings = Settings(opa_url=opa_url, database_url=DSN, policy_dir=ROOT / "policies")
+    settings = Settings(
+        opa_url=opa_url, database_url=DSN, policy_dir=ROOT / "policies", auth_secret=TEST_SECRET
+    )
     client = TestClient(create_app(settings))
-    H = {"X-Tenant-Id": spec_quote["tenant_id"]}
+    H = bearer(ALL, tenant=spec_quote["tenant_id"])
+    # The database may hold earlier versions for this tenant: publish the seed file as current.
+    import json as _json
+
+    seed = _json.loads(
+        (ROOT / "policies" / "tenants" / f"{spec_quote['tenant_id']}.json").read_text()
+    )
+    r = client.post("/v1/policies", json={"policy_set": seed, "note": "test reset"}, headers=H)
+    assert r.status_code == 200, r.text
     ev = client.post("/v1/firewall/evaluate", json=spec_quote, headers=H).json()
     assert ev["decision"] == "QUARANTINE_APPROVAL_REQUIRED"
     ticket = ev["remediation_workflow"]["approval_ticket_id"]
     r = client.post(
         f"/v1/approvals/{ticket}/decision",
-        json={"approve": False, "approver": "vp@example.com", "reason": "too thin"},
+        json={"approve": False, "reason": "too thin"},
         headers=H,
     )
     assert r.json()["status"] == "REJECTED"
     rows = client.get("/v1/evaluations?limit=5", headers=H).json()
     assert rows[0]["evaluation_id"] == ev["evaluation_id"]
     assert client.get("/v1/audit/verify", headers=H).json()["intact"] is True
+
+
+def test_client_store_roundtrip() -> None:
+    from uecp.auth.clients import PostgresClientStore
+
+    assert DSN
+    store = PostgresClientStore(DSN)
+    tenant = f"t_{uuid.uuid4().hex[:8]}"
+    c, secret = store.create(tenant, "agent", ["agent"], "tester")
+    assert store.authenticate(c.client_id, secret) is not None
+    assert store.authenticate(c.client_id, "wrong") is None
+    assert store.authenticate("cli_missing", secret) is None
+    assert [x.client_id for x in store.list(tenant)] == [c.client_id]
+    assert store.list("someone_else") == []
+    store.disable(tenant, c.client_id)
+    assert store.authenticate(c.client_id, secret) is None

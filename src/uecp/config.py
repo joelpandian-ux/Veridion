@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -17,6 +19,9 @@ class Settings:
     slack_bot_token: str | None = None
     slack_signing_secret: str | None = None
     cors_origins: tuple[str, ...] = ("http://localhost:3000",)
+    auth_secret: str | None = None
+    dev_login: bool = False
+    oidc_issuers: tuple[dict[str, Any], ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -30,6 +35,9 @@ class Settings:
             run_migrations=os.environ.get("UECP_RUN_MIGRATIONS", "true").lower() == "true",
             slack_bot_token=os.environ.get("UECP_SLACK_BOT_TOKEN") or None,
             slack_signing_secret=os.environ.get("UECP_SLACK_SIGNING_SECRET") or None,
+            auth_secret=os.environ.get("UECP_AUTH_SECRET") or None,
+            dev_login=os.environ.get("UECP_DEV_LOGIN", "false").lower() == "true",
+            oidc_issuers=tuple(json.loads(os.environ.get("UECP_OIDC_ISSUERS", "[]"))),
             cors_origins=tuple(
                 o.strip()
                 for o in os.environ.get("UECP_CORS_ORIGINS", "http://localhost:3000").split(",")

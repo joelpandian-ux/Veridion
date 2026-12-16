@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import ALL, TEST_SECRET, bearer
 from fastapi.testclient import TestClient
 
 from uecp.api.app import create_app
@@ -13,12 +14,14 @@ from uecp.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 TENANT = "tnt_global_mfg_retail_01"
-H = {"X-Tenant-Id": TENANT}
+H = bearer(ALL)
 
 
 @pytest.fixture
 def client(opa_url: str) -> TestClient:
-    settings = Settings(opa_url=opa_url, database_url=None, policy_dir=ROOT / "policies")
+    settings = Settings(
+        opa_url=opa_url, database_url=None, policy_dir=ROOT / "policies", auth_secret=TEST_SECRET
+    )
     return TestClient(create_app(settings, vault=InMemoryAuditVault()))
 
 
@@ -27,7 +30,7 @@ def test_active_policy_set(client: TestClient) -> None:
     assert body["version"] == 2
     assert body["rego_ref"].startswith("sha256:")
     assert {p["policy_id"] for p in body["policies"]} >= {"POL-FIN-BRAND-APEX-04"}
-    assert client.get("/v1/policies", headers={"X-Tenant-Id": "nobody"}).status_code == 404
+    assert client.get("/v1/policies", headers=bearer(ALL, tenant="nobody")).status_code == 404
 
 
 def test_publish_changes_enforcement_and_can_roll_back(
@@ -120,7 +123,7 @@ def test_cors_allows_console_origin(client: TestClient) -> None:
         headers={
             "Origin": "http://localhost:3000",
             "Access-Control-Request-Method": "GET",
-            "Access-Control-Request-Headers": "X-Tenant-Id",
+            "Access-Control-Request-Headers": "Authorization",
         },
     )
     assert r.headers["access-control-allow-origin"] == "http://localhost:3000"

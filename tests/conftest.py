@@ -59,3 +59,28 @@ def opa_url() -> Iterator[str]:
     finally:
         proc.terminate()
         proc.wait(timeout=5)
+
+
+# --------------------------------------------------------------------- auth
+TEST_SECRET = "test-secret-at-least-thirty-two-bytes-long!"
+TENANT = "tnt_global_mfg_retail_01"
+
+
+def bearer(
+    roles: list[str], email: str | None = "tester@example.com", tenant: str = TENANT
+) -> dict[str, str]:
+    """Authorization header for a test principal."""
+    from uecp.auth import Principal, TokenIssuer
+
+    p = Principal(
+        subject=f"test:{email or 'client'}",
+        tenant_id=tenant,
+        roles=frozenset(roles),
+        kind="user" if email else "client",
+        email=email,
+    )
+    return {"Authorization": f"Bearer {TokenIssuer(TEST_SECRET).issue(p)}"}
+
+
+# An agent that is also a tenant admin: enough for any call in the API tests.
+ALL = ["agent", "admin"]

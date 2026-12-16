@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 import httpx
 import pytest
+from conftest import ALL, TEST_SECRET, bearer
 from fastapi.testclient import TestClient
 
 from uecp.api.app import create_app
@@ -74,6 +75,7 @@ def setup(opa_url: str) -> tuple[TestClient, Recorder]:
         database_url=None,
         policy_dir=ROOT / "policies",
         slack_signing_secret=SECRET,
+        auth_secret=TEST_SECRET,
     )
     app = create_app(settings, vault=InMemoryAuditVault(), notifier=notifier)
     return TestClient(app), rec
@@ -115,7 +117,7 @@ def test_quarantine_posts_card_and_click_approves(
     setup: tuple[TestClient, Recorder], spec_quote: dict[str, Any]
 ) -> None:
     client, rec = setup
-    H = {"X-Tenant-Id": TENANT}
+    H = bearer(ALL)
     ev = client.post("/v1/firewall/evaluate", json=spec_quote, headers=H).json()
     ticket = ev["remediation_workflow"]["approval_ticket_id"]
 
