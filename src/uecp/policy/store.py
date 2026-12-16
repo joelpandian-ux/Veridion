@@ -69,6 +69,9 @@ class PolicySet(BaseModel):
     policies: list[Policy]
     # Agent tools the MCP gateway knows, keyed by tool name. Unknown tools are refused.
     tools: dict[str, ToolAutonomy] = Field(default_factory=dict)
+    # People who may decide any ticket from Slack (the console uses the
+    # approval_admin role instead, which Slack clicks cannot carry).
+    approval_admins: list[str] = Field(default_factory=list)
 
     def by_id(self, policy_id: str) -> Policy:
         for p in self.policies:
@@ -263,7 +266,10 @@ class PostgresPolicyStore:
             seed = read_seed(self.root, tenant_id) if self.seed_from_files else None
             if seed is None:
                 raise KeyError(tenant_id)
-            self.publish(tenant_id, seed, "seed:file", "imported from policies/tenants")
+            # Several workers can see an empty tenant at once; only the first seeds it.
+            self._publish(
+                tenant_id, seed, "seed:file", "imported from policies/tenants", only_if_empty=True
+            )
             return self.load(tenant_id)
         return PolicySet.model_validate(
             {**row["content"], "tenant_id": tenant_id, "version": row["version"]}
@@ -272,10 +278,29 @@ class PostgresPolicyStore:
     def publish(
         self, tenant_id: str, draft: dict[str, Any], published_by: str, note: str | None = None
     ) -> PolicyVersion:
+        v = self._publish(tenant_id, draft, published_by, note)
+        assert v is not None
+        return v
+
+    def _publish(
+        self,
+        tenant_id: str,
+        draft: dict[str, Any],
+        published_by: str,
+        note: str | None = None,
+        only_if_empty: bool = False,
+    ) -> PolicyVersion | None:
         content = _validate_draft(tenant_id, draft)
         with db.tenant_tx(self.dsn, tenant_id) as conn:
             # Serialise publishers for this tenant.
             conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (tenant_id,))
+            if (
+                only_if_empty
+                and conn.execute(
+                    "SELECT 1 FROM policy_sets WHERE tenant_id = %s LIMIT 1", (tenant_id,)
+                ).fetchone()
+            ):
+                return None
             nxt = conn.execute(
                 "SELECT coalesce(max(version), 0) + 1 AS v FROM policy_sets WHERE tenant_id = %s",
                 (tenant_id,),

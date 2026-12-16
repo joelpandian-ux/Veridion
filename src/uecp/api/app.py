@@ -92,6 +92,14 @@ class PolicyDraft(BaseModel):
     limit: int = 200
 
 
+class ExecutionReport(BaseModel):
+    """What the target system returned after an allowed write (from the MCP gateway)."""
+
+    tool: str
+    idempotency_key: str
+    receipt: dict[str, Any]
+
+
 class NewClient(BaseModel):
     name: str
     roles: list[str]
@@ -142,9 +150,12 @@ def build_authenticator(settings: Settings) -> Authenticator:
 
 def build_notifier(settings: Settings) -> TicketNotifier | None:
     if settings.slack_bot_token:
-        from uecp.integrations.slack import SlackNotifier
+        from uecp.integrations.slack import SlackDirectory, SlackNotifier
 
-        return SlackNotifier(settings.slack_bot_token)
+        return SlackNotifier(
+            settings.slack_bot_token,
+            directory=SlackDirectory(settings.slack_bot_token, settings.slack_user_map),
+        )
     return None
 
 
@@ -282,6 +293,54 @@ def create_app(
             raise HTTPException(422, f"invalid tool_arguments: {exc}") from exc
         except KeyError as exc:
             raise HTTPException(404, f"no policy set for tenant {p.tenant_id}") from exc
+
+    @app.get("/v1/mcp/tickets/{ticket_id}")
+    def mcp_ticket(ticket_id: str, p: Agent, svc: Firewall) -> dict[str, Any]:
+        """Status of an approval ticket, for the agent waiting on it."""
+        try:
+            t = svc.approvals.get(p.tenant_id, ticket_id)
+        except KeyError as exc:
+            raise HTTPException(404, "unknown approval ticket") from exc
+        return {
+            "approval_ticket_id": t.approval_ticket_id,
+            "evaluation_id": t.evaluation_id,
+            "status": t.status.value,
+            "decided_by": t.decided_by,
+            "decided_at": t.decided_at,
+            "reason": t.reason,
+        }
+
+    @app.post("/v1/mcp/executions/{evaluation_id}")
+    def mcp_execution(
+        evaluation_id: str, body: ExecutionReport, p: Agent, svc: Firewall
+    ) -> dict[str, Any]:
+        """Link an allowed (or approved) write to the target system's receipt."""
+        entries = svc.vault.by_ref(p.tenant_id, evaluation_id)
+        intercept = next((e for e in entries if e.kind == "mcp.tool_intercept"), None)
+        if intercept is None:
+            raise HTTPException(404, "unknown evaluation")
+        response = intercept.payload.get("response", intercept.payload)
+        if body.idempotency_key != response.get("idempotency_key"):
+            raise HTTPException(409, "idempotency_key does not match the evaluation")
+        decision = response.get("decision")
+        approved = any(
+            e.kind == "approval.decision" and e.payload.get("status") == "APPROVED" for e in entries
+        )
+        if decision not in ("ALLOW_COMMIT", "ALLOW_WITH_REDACTION") and not approved:
+            raise HTTPException(409, f"evaluation was {decision} and has not been approved")
+        done = next((e for e in entries if e.kind == "write.executed"), None)
+        if done is None:
+            done = svc.vault.append(
+                p.tenant_id,
+                "write.executed",
+                evaluation_id,
+                {**body.model_dump(), "reported_by": p.subject},
+            )
+        return {
+            "evaluation_id": evaluation_id,
+            "recorded": True,
+            "audit_vault_entry_hash": "0x" + done.entry_hash,
+        }
 
     @app.post("/v1/writes/rollback/{token}")
     def rollback(token: str, p: Rollbacker, svc: Firewall) -> dict[str, Any]:
@@ -430,7 +489,12 @@ def create_app(
     @app.post("/v1/integrations/slack/actions")
     async def slack_actions(request: Request) -> Response:
         """Approve / Reject button clicks from Slack approval cards (Slack-signed, no bearer)."""
-        from uecp.integrations.slack import parse_action, verify_signature
+        from uecp.integrations.slack import (
+            SlackDirectory,
+            may_decide,
+            parse_action,
+            verify_signature,
+        )
 
         if not settings.slack_signing_secret:
             raise HTTPException(404, "Slack integration is not configured")
@@ -448,11 +512,43 @@ def create_app(
         except (KeyError, ValueError, IndexError) as exc:
             raise HTTPException(400, "unrecognised Slack payload") from exc
         try:
-            t = firewall.approvals.decide(
-                action.tenant_id, action.ticket_id, action.approve, action.slack_user, "via Slack"
-            )
+            current = firewall.approvals.get(action.tenant_id, action.ticket_id)
         except KeyError as exc:
             raise HTTPException(404, "unknown approval ticket") from exc
+
+        directory = getattr(firewall.notifier, "directory", None)
+        if not isinstance(directory, SlackDirectory):
+            directory = SlackDirectory(settings.slack_bot_token, settings.slack_user_map)
+        email = directory.email_for(action.slack_user_id) if action.slack_user_id else None
+        admins = firewall.policies.load(action.tenant_id).approval_admins
+        if not may_decide(email, current, admins):
+            firewall.vault.append(
+                action.tenant_id,
+                "approval.refused",
+                current.evaluation_id,
+                {
+                    "approval_ticket_id": current.approval_ticket_id,
+                    "slack_user": action.slack_user,
+                    "email": email,
+                    "reason": "not a named approver for this ticket",
+                },
+            )
+            who = email or "your Slack account (no email found)"
+            named = ", ".join(r for r in current.routed_to if "://" not in r) or "an approval admin"
+            firewall.notifier.click_refused(
+                action.response_url,
+                f"Your click was not recorded: ticket {current.approval_ticket_id} needs "
+                f"{named}, and {who} is not on that list.",
+            )
+            return Response(status_code=200)
+        try:
+            t = firewall.approvals.decide(
+                action.tenant_id,
+                action.ticket_id,
+                action.approve,
+                email or action.slack_user,
+                f"via Slack ({action.slack_user})",
+            )
         except ValueError:
             t = firewall.approvals.get(action.tenant_id, action.ticket_id)
         else:

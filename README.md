@@ -32,9 +32,20 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
 - **Approvals**: tickets routed to the approvers of the violated policies,
   stored in Postgres, with an approve/reject API.
 - **Slack approval cards**: a quarantined transaction posts a card with
-  Approve / Reject buttons to each `slack://<channel>` approver. Clicks are
-  verified with Slack's request signature, recorded in the audit log, and the
-  card is replaced with the outcome.
+  Approve / Reject buttons to each `slack://<channel>` approver and as a direct
+  message to each named approver. Clicks are verified with Slack's request
+  signature and count only if the Slack user's email is a named approver on
+  the ticket (or a policy-set `approval_admins` entry); other clicks get a
+  private "not recorded" reply and are logged. Accepted decisions are recorded
+  under the approver's email and the card is replaced with the outcome.
+- **MCP agent gateway** (`uecp-mcp`): an MCP server that off-the-shelf agents
+  connect to instead of the ERP/CRM tools. Every write goes through
+  `/v1/mcp/tool-intercept`; allowed writes run with any corrected arguments and
+  the idempotency key, quarantined writes are held until approved
+  (`check_approval`), blocked writes never run, and each executed write's
+  receipt is linked into the audit packet.
+- **Load test** (`scripts/load_test.py`, CI job `load`): steady-rate test of
+  evaluate + tool-intercept against Postgres, gated on p95 < 250 ms.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
   roll back to any earlier version. Every change is in the audit log.
 - **Web console** (`console/`, Next.js): sign-in, overview, evaluations,
@@ -128,6 +139,8 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 |---|---|---|
 | POST | `/v1/firewall/evaluate` | Evaluate a canonical `CommercialQuote` before it is committed |
 | POST | `/v1/mcp/tool-intercept` | Check an AI agent's ERP/CRM write tool call before it runs |
+| GET | `/v1/mcp/tickets/{id}` | Approval status for an agent waiting on a quarantined write |
+| POST | `/v1/mcp/executions/{evaluation_id}` | Link an allowed write to the target system's receipt |
 | POST | `/v1/writes/rollback/{token}` | Request the compensating action for an allowed write |
 | GET | `/v1/audit/packets/{evaluation_id}` | Audit records for one evaluation |
 | GET | `/v1/audit/verify` | Recompute the tenant's hash chain; returns Merkle root |
@@ -155,6 +168,7 @@ src/uecp/policy/       policy store + OPA client
 src/uecp/firewall/     evaluation service + approvals
 src/uecp/audit/        hash-chained audit vault (memory + Postgres)
 src/uecp/api/          FastAPI edge API
+src/uecp/agent_gateway/ MCP server that routes agent write tools through UECP
 policies/uecp/         Rego rules and Rego unit tests
 policies/tenants/      per-tenant policy sets and agent tool autonomy caps (JSON)
 fixtures/reference/    per-tenant standard costs and plant inventory (until connectors)
@@ -167,19 +181,50 @@ docs/adr/              architecture decision records
 
 ## Slack setup
 
-1. Create a Slack app with the `chat:write` bot scope and install it to your
-   workspace. Invite the bot to each approval channel.
+1. Create a Slack app with the `chat:write`, `users:read` and
+   `users:read.email` bot scopes and install it to your workspace. Invite the
+   bot to each approval channel.
 2. Under *Interactivity*, set the request URL to
    `https://<your-edge-host>/v1/integrations/slack/actions`.
 3. Set `UECP_SLACK_BOT_TOKEN` (xoxb-…) and `UECP_SLACK_SIGNING_SECRET` for the
-   edge API, and use `slack://<channel_id>` entries in policy `approvers`.
+   edge API. Use email addresses (direct-message cards) and/or
+   `slack://<channel_id>` entries in policy `approvers`.
+4. A click counts only when the clicker's Slack email is a named approver on
+   the ticket, or is listed in the policy set's `approval_admins`. If the bot
+   cannot read emails, set `UECP_SLACK_USER_MAP` to a JSON object of Slack
+   user id to email, e.g. `{"U04ABC": "vp.finance@example.com"}`.
 
-Anyone in the routed channel can approve for now; mapping Slack users to named
-approvers arrives with single sign-on.
+## Connecting an AI agent (MCP)
 
-## Next increments (Phase 1)
+Create an API client with the `agent` role (console > API clients), then
+point the agent's MCP configuration at the gateway instead of at the ERP/CRM
+tools:
 
-1. An MCP server wrapper so off-the-shelf agents reach ERP/CRM tools only
-   through the interceptor.
-2. Map Slack users to named approvers via the identity provider.
-3. Load test in CI against the 250 ms p95 budget under concurrency.
+```json
+{
+  "mcpServers": {
+    "uecp": {
+      "command": "uv",
+      "args": ["run", "uecp-mcp", "--url", "http://localhost:8443", "--mode", "DRAFT_L2"],
+      "env": { "UECP_CLIENT_ID": "cli_...", "UECP_CLIENT_SECRET": "uecs_..." }
+    }
+  }
+}
+```
+
+Tools: `crm_commit_quote`, `erp_create_intercompany_sto`, `check_approval`.
+For remote agents run `uecp-mcp --transport streamable-http --port 8765`.
+Writes go to a sandbox executor (set `UECP_SANDBOX_LOG` to keep a JSONL
+trail) until write-back connectors land.
+
+## Performance
+
+```bash
+uv run uvicorn uecp.api.app:create_app --factory --port 8443 --workers 4
+uv run python scripts/load_test.py --dev-login --rate 100 --requests 3000 --concurrency 64
+```
+
+On a 4-core dev container with Postgres 16: at 100-200 requests/s, p95 is
+10-13 ms end to end (server-side processing p95 about 6 ms). One worker
+process tops out around 140 requests/s, so run several workers per edge node.
+Database connections are pooled (`UECP_DB_POOL_MAX`, default 20 per worker).

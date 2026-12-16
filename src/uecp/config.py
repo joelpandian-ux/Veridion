@@ -22,6 +22,8 @@ class Settings:
     auth_secret: str | None = None
     dev_login: bool = False
     oidc_issuers: tuple[dict[str, Any], ...] = ()
+    # Slack user id -> email, for workspaces where the bot lacks users:read.email.
+    slack_user_map: dict[str, str] | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -38,6 +40,7 @@ class Settings:
             auth_secret=os.environ.get("UECP_AUTH_SECRET") or None,
             dev_login=os.environ.get("UECP_DEV_LOGIN", "false").lower() == "true",
             oidc_issuers=tuple(json.loads(os.environ.get("UECP_OIDC_ISSUERS", "[]"))),
+            slack_user_map=json.loads(os.environ.get("UECP_SLACK_USER_MAP", "{}")) or None,
             cors_origins=tuple(
                 o.strip()
                 for o in os.environ.get("UECP_CORS_ORIGINS", "http://localhost:3000").split(",")

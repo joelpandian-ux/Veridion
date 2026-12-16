@@ -64,12 +64,17 @@ class TicketNotifier(Protocol):
 
     def ticket_decided(self, ticket: ApprovalTicket, response_url: str | None) -> None: ...
 
+    def click_refused(self, response_url: str | None, text: str) -> None: ...
+
 
 class NullNotifier:
     def ticket_opened(self, ticket: ApprovalTicket, summary: dict[str, Any]) -> None:
         pass
 
     def ticket_decided(self, ticket: ApprovalTicket, response_url: str | None) -> None:
+        pass
+
+    def click_refused(self, response_url: str | None, text: str) -> None:
         pass
 
 
