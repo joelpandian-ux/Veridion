@@ -14,8 +14,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Severity = Literal["ALERT_ONLY", "BLOCK_WITH_OVERRIDE", "HARD_BLOCK"]
-PolicyType = Literal["margin_floor", "credit_ceiling", "max_discount"]
+# ALERT_ONLY: log only. AUTO_ADJUST: the firewall corrects the write.
+# BLOCK_WITH_OVERRIDE: quarantine for approval. HARD_BLOCK: refuse.
+Severity = Literal["ALERT_ONLY", "AUTO_ADJUST", "BLOCK_WITH_OVERRIDE", "HARD_BLOCK"]
+PolicyType = Literal[
+    "margin_floor",
+    "credit_ceiling",
+    "max_discount",
+    "transfer_price_markup",
+    "safety_stock_floor",
+]
+ObjectType = Literal["CommercialQuote", "StockTransfer"]
+AutonomyLevel = Literal["L1", "L2", "L3"]
 
 
 class Policy(BaseModel):
@@ -23,12 +33,25 @@ class Policy(BaseModel):
 
     policy_id: str
     type: PolicyType
+    object: ObjectType
     rule_name: str
     severity: Severity
     scope: dict[str, str] = Field(default_factory=dict)
     params: dict[str, float]
     approvers: list[str] = Field(default_factory=list)
     explanation: str = ""
+
+
+class ToolAutonomy(BaseModel):
+    """FR-D03: the most autonomy a tenant allows for one agent tool."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    max_level: AutonomyLevel = "L2"
+    # Writes worth more than this drop from L3 to L2 (human approval).
+    l3_max_value_usd: Decimal | None = None
+    # Who approves an L2 draft that broke no policy.
+    l2_approvers: list[str] = Field(default_factory=list)
 
 
 class PolicySet(BaseModel):
@@ -40,6 +63,8 @@ class PolicySet(BaseModel):
     # NFR-02: what to do if the policy engine is unreachable.
     fail_mode: Literal["closed", "open"] = "closed"
     policies: list[Policy]
+    # Agent tools the MCP gateway knows, keyed by tool name. Unknown tools are refused.
+    tools: dict[str, ToolAutonomy] = Field(default_factory=dict)
 
     def by_id(self, policy_id: str) -> Policy:
         for p in self.policies:
@@ -49,7 +74,9 @@ class PolicySet(BaseModel):
 
     def opa_input(self) -> list[dict[str, Any]]:
         return [
-            p.model_dump(include={"policy_id", "type", "rule_name", "severity", "scope", "params"})
+            p.model_dump(
+                include={"policy_id", "type", "object", "rule_name", "severity", "scope", "params"}
+            )
             for p in self.policies
         ]
 

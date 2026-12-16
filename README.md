@@ -21,6 +21,14 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
 - **`POST /v1/firewall/evaluate`**: the synchronous pre-write firewall, returning
   `ALLOW_COMMIT`, `QUARANTINE_APPROVAL_REQUIRED` or `HARD_BLOCK`, with
   fail-closed behaviour if the policy engine is down.
+- **`POST /v1/mcp/tool-intercept`**: gateway for AI agents' write tools.
+  Unknown tools are refused. Registered today: `crm.commit_quote` (through the
+  margin firewall) and `sap_s4hana.create_intercompany_sto` (arm's-length
+  transfer price auto-correction, safety-stock check). Applies graduated
+  autonomy (L1 shadow, L2 draft + approval, L3 autonomous) capped per tool and
+  by write value, returns a retry-stable idempotency key and a rollback token.
+- **`POST /v1/writes/rollback/{token}`**: records the compensating action for a
+  write UECP let through (execution arrives with write-back connectors).
 - **Approvals**: tickets routed to the approvers of the violated policies,
   approve/reject API (in-memory for now).
 - **Audit vault**: per-tenant SHA-256 hash chain, append-only in Postgres,
@@ -70,6 +78,8 @@ All calls send `X-Tenant-Id` (placeholder until mTLS + OAuth2 client credentials
 | Method | Path | Purpose |
 |---|---|---|
 | POST | `/v1/firewall/evaluate` | Evaluate a canonical `CommercialQuote` before it is committed |
+| POST | `/v1/mcp/tool-intercept` | Check an AI agent's ERP/CRM write tool call before it runs |
+| POST | `/v1/writes/rollback/{token}` | Request the compensating action for an allowed write |
 | GET | `/v1/audit/packets/{evaluation_id}` | Audit records for one evaluation |
 | GET | `/v1/audit/verify` | Recompute the tenant's hash chain; returns Merkle root |
 | GET | `/v1/approvals` | List approval tickets |
@@ -86,7 +96,8 @@ src/uecp/firewall/     evaluation service + approvals
 src/uecp/audit/        hash-chained audit vault (memory + Postgres)
 src/uecp/api/          FastAPI edge API
 policies/uecp/         Rego rules and Rego unit tests
-policies/tenants/      per-tenant policy sets (JSON)
+policies/tenants/      per-tenant policy sets and agent tool autonomy caps (JSON)
+fixtures/reference/    per-tenant standard costs and plant inventory (until connectors)
 schemas/cdm/           generated JSON Schemas (do not edit by hand)
 migrations/            SQL migrations
 deploy/                docker compose for local dev
@@ -95,8 +106,8 @@ docs/adr/              architecture decision records
 
 ## Next increments (Phase 1)
 
-1. MCP tool-call interceptor (`POST /v1/mcp/tool-intercept`) and an MCP server
-   wrapper so AI agents' write tools pass through the firewall.
+1. An MCP server wrapper so off-the-shelf agents reach ERP/CRM tools only
+   through the interceptor.
 2. Persist approval tickets in Postgres; Slack approval cards.
 3. Policy store in Postgres with versioned, signed policy sets.
 4. Console v1 (Next.js): evaluations, approval inbox, policies.

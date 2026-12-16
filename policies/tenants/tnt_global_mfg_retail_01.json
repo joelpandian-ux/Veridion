@@ -1,11 +1,13 @@
 {
   "tenant_id": "tnt_global_mfg_retail_01",
-  "version": 1,
+  "version": 2,
   "price_increment": "0.05",
+  "fail_mode": "closed",
   "policies": [
     {
       "policy_id": "POL-FIN-BRAND-APEX-04",
       "type": "margin_floor",
+      "object": "CommercialQuote",
       "rule_name": "B2B Direct Minimum Contribution Margin Floor (22%)",
       "severity": "BLOCK_WITH_OVERRIDE",
       "scope": {"brand_code": "APEX_PRO", "channel": "B2B_DIRECT"},
@@ -16,6 +18,7 @@
     {
       "policy_id": "POL-FIN-CREDIT-01",
       "type": "credit_ceiling",
+      "object": "CommercialQuote",
       "rule_name": "Counterparty credit limit ceiling",
       "severity": "HARD_BLOCK",
       "scope": {},
@@ -26,12 +29,47 @@
     {
       "policy_id": "POL-FIN-DISC-02",
       "type": "max_discount",
+      "object": "CommercialQuote",
       "rule_name": "Maximum line discount (B2B direct)",
       "severity": "BLOCK_WITH_OVERRIDE",
       "scope": {"channel": "B2B_DIRECT"},
       "params": {"max_discount_pct": 30},
       "approvers": ["regional_vp_sales@example.com"],
       "explanation": "No B2B direct quote line may be discounted more than 30% off list without sales leadership approval."
+    },
+    {
+      "policy_id": "POL-TAX-OECD-TP-02",
+      "type": "transfer_price_markup",
+      "object": "StockTransfer",
+      "rule_name": "Arm's-length cost-plus transfer pricing (6%)",
+      "severity": "AUTO_ADJUST",
+      "scope": {},
+      "params": {"min_markup_pct": 6},
+      "approvers": [],
+      "explanation": "Intercompany transfers must be priced at least 6% above standard cost. The firewall raises a lower price automatically."
+    },
+    {
+      "policy_id": "POL-MFG-SAFETY-STOCK-01",
+      "type": "safety_stock_floor",
+      "object": "StockTransfer",
+      "rule_name": "Supplying plant keeps safety stock",
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "scope": {},
+      "params": {},
+      "approvers": ["global_supply_chain_vp@example.com"],
+      "explanation": "A stock transfer may not leave the supplying plant below its safety stock without supply chain approval."
     }
-  ]
+  ],
+  "tools": {
+    "crm.commit_quote": {
+      "max_level": "L3",
+      "l3_max_value_usd": "250000",
+      "l2_approvers": ["sales_ops@example.com"]
+    },
+    "sap_s4hana.create_intercompany_sto": {
+      "max_level": "L3",
+      "l3_max_value_usd": "500000",
+      "l2_approvers": ["global_supply_chain_vp@example.com"]
+    }
+  }
 }

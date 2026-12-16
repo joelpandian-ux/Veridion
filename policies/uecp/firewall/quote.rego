@@ -1,6 +1,8 @@
-# Pre-write firewall rules for CommercialQuote commits (FR-C01..C03).
+# Pre-write firewall rules (FR-C01..C03). One package for every object type;
+# each rule type reads the simulation fields its object type provides.
 #
 # input:
+#   object:     canonical object type, e.g. CommercialQuote, StockTransfer
 #   context:    {brand_code, channel, uecp_entity_id, jurisdiction, actor_type}
 #   simulation: numbers from uecp.simulation.simulate_quote
 #   policies:   the tenant's active policy set (see policies/tenants/*.json)
@@ -12,9 +14,11 @@ package uecp.firewall
 
 import rego.v1
 
-# A policy applies when every key in its scope matches the request context.
-# An empty scope applies everywhere.
+# A policy applies when it targets this canonical object type and every key in
+# its scope matches the request context. An empty scope applies to every
+# request for that object type.
 applies(p) if {
+	p.object == input.object
 	every k, v in object.get(p, "scope", {}) {
 		input.context[k] == v
 	}
@@ -57,6 +61,31 @@ violations contains v if {
 	v := violation(p, sprintf("line discount %.2f%% exceeds the %.2f%% maximum", [
 		input.simulation.max_line_discount_pct,
 		p.params.max_discount_pct,
+	]))
+}
+
+# Intercompany stock transfer: arm's-length cost-plus transfer pricing.
+# Severity AUTO_ADJUST means the firewall corrects the argument instead of
+# blocking (the corrected value is computed by the deterministic solver).
+violations contains v if {
+	some p in input.policies
+	p.type == "transfer_price_markup"
+	applies(p)
+	input.simulation.transfer_markup_pct < p.params.min_markup_pct
+	v := violation(p, sprintf("transfer price markup %.2f%% is below the %.2f%% arm's-length minimum", [
+		input.simulation.transfer_markup_pct,
+		p.params.min_markup_pct,
+	]))
+}
+
+violations contains v if {
+	some p in input.policies
+	p.type == "safety_stock_floor"
+	applies(p)
+	input.simulation.supplying_qty_after < input.simulation.supplying_safety_stock
+	v := violation(p, sprintf("transfer leaves %v units at the supplying plant, below safety stock of %v", [
+		input.simulation.supplying_qty_after,
+		input.simulation.supplying_safety_stock,
 	]))
 }
 

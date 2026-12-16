@@ -1,14 +1,15 @@
-"""Synchronous pre-write firewall evaluation (FR-C01..C03, NFR-01, NFR-02).
+"""Synchronous pre-write firewall evaluation (FR-C01..C03, FR-D03, NFR-01, NFR-02).
 
-Flow: validate canonical quote -> deterministic simulation -> OPA policy
-evaluation -> tiered decision -> approval ticket (if quarantined) -> audit vault.
-No LLM is called on this path, which keeps it deterministic and inside the
-250 ms p95 budget.
+Flow: validate canonical payload -> deterministic simulation -> OPA policy
+evaluation -> tiered decision -> autonomy level -> approval ticket (if
+quarantined) -> audit vault. No LLM is called on this path, which keeps it
+deterministic and inside the 250 ms p95 budget.
 """
 
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -30,6 +31,34 @@ class Decision(StrEnum):
     ALLOW_WITH_REDACTION = "ALLOW_WITH_REDACTION"
 
 
+class Autonomy(StrEnum):
+    """FR-D03 graduated autonomy."""
+
+    L1 = "L1"  # shadow: observe and alert, never stop the write
+    L2 = "L2"  # draft: every write waits for one-click human approval
+    L3 = "L3"  # autonomous: policy decision applies, write proceeds when allowed
+
+
+def apply_autonomy(policy_decision: Decision, level: Autonomy) -> Decision:
+    if level == Autonomy.L1:
+        return Decision.ALLOW_COMMIT
+    if level == Autonomy.L2 and policy_decision != Decision.HARD_BLOCK:
+        return Decision.QUARANTINE_APPROVAL_REQUIRED
+    return policy_decision
+
+
+@dataclass(frozen=True)
+class PolicyOutcome:
+    decision: Decision
+    violations: list[dict[str, Any]]
+    evaluated: list[str]
+    engine_error: str | None
+
+    @property
+    def violated_ids(self) -> set[str]:
+        return {v["policy_id"] for v in self.violations}
+
+
 def _num(x: Decimal) -> float:
     return float(x)
 
@@ -47,7 +76,79 @@ class FirewallService:
         self.vault = vault
         self.approvals = approvals
 
-    def evaluate_quote(self, quote: CommercialQuote) -> dict[str, Any]:
+    # ------------------------------------------------------------------ shared
+    def run_policies(
+        self,
+        policy_set: PolicySet,
+        object_type: str,
+        context: dict[str, Any],
+        simulation: dict[str, Any],
+    ) -> tuple[PolicyOutcome, dict[str, Any]]:
+        opa_input = {
+            "object": object_type,
+            "context": context,
+            "simulation": simulation,
+            "policies": policy_set.opa_input(),
+        }
+        try:
+            result = self.opa.evaluate(OPA_PACKAGE, opa_input)
+            outcome = PolicyOutcome(
+                decision=Decision(result["decision"]),
+                violations=sorted(result.get("violations", []), key=lambda v: v["policy_id"]),
+                evaluated=sorted(result.get("evaluated", [])),
+                engine_error=None,
+            )
+        except (OpaError, KeyError, ValueError) as exc:
+            fallback = (
+                Decision.ALLOW_COMMIT if policy_set.fail_mode == "open" else Decision.HARD_BLOCK
+            )
+            outcome = PolicyOutcome(fallback, [], [], str(exc))
+        return outcome, opa_input
+
+    def violations_out(self, outcome: PolicyOutcome) -> list[dict[str, Any]]:
+        return [
+            {
+                "policy_id": v["policy_id"],
+                "rule_name": v["rule_name"],
+                "severity": v["severity"],
+                "message": v["message"],
+                "compiled_rego_ref": self.policies.rego_ref,
+            }
+            for v in outcome.violations
+        ]
+
+    def open_ticket(
+        self,
+        policy_set: PolicySet,
+        tenant_id: str,
+        evaluation_id: str,
+        violated_ids: set[str],
+        fallback_approvers: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Create an approval ticket routed to the violated policies' approvers."""
+        routed: list[str] = []
+        blocking = sorted(
+            pid
+            for pid in violated_ids
+            if policy_set.by_id(pid).severity in ("BLOCK_WITH_OVERRIDE", "HARD_BLOCK")
+        )
+        for pid in blocking:
+            for a in policy_set.by_id(pid).approvers:
+                if a not in routed:
+                    routed.append(a)
+        if not routed:
+            routed = list(fallback_approvers or [])
+        ticket = self.approvals.create(tenant_id, evaluation_id, routed, blocking)
+        return {"approval_ticket_id": ticket.approval_ticket_id, "routed_to": routed}
+
+    # ------------------------------------------------------------------- quote
+    def evaluate_quote(
+        self,
+        quote: CommercialQuote,
+        autonomy: Autonomy = Autonomy.L3,
+        l2_approvers: list[str] | None = None,
+        audit_extra: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         evaluation_id = prefixed("eval")
         policy_set = self.policies.load(quote.tenant_id)
@@ -60,27 +161,11 @@ class FirewallService:
             "jurisdiction": quote.legal_entity.jurisdiction,
             "actor_type": quote.actor_context.actor_type.value,
         }
-        opa_input = {
-            "context": context,
-            "simulation": sim.as_opa_input(),
-            "policies": policy_set.opa_input(),
-        }
-
-        engine_error: str | None = None
-        try:
-            result = self.opa.evaluate(OPA_PACKAGE, opa_input)
-            decision = Decision(result["decision"])
-            violations: list[dict[str, Any]] = list(result.get("violations", []))
-            evaluated: list[str] = sorted(result.get("evaluated", []))
-        except (OpaError, KeyError, ValueError) as exc:
-            engine_error = str(exc)
-            violations, evaluated = [], []
-            decision = (
-                Decision.ALLOW_COMMIT if policy_set.fail_mode == "open" else Decision.HARD_BLOCK
-            )
-
-        violated_ids = {v["policy_id"] for v in violations}
-        floor = self._margin_floor(policy_set, evaluated)
+        outcome, opa_input = self.run_policies(
+            policy_set, "CommercialQuote", context, sim.as_opa_input()
+        )
+        decision = apply_autonomy(outcome.decision, autonomy)
+        floor = self._margin_floor(policy_set, outcome.evaluated)
 
         simulation_out: dict[str, Any] = {
             "gross_revenue_usd": _num(sim.gross_revenue_usd),
@@ -92,35 +177,35 @@ class FirewallService:
             "credit_utilization_pct": _num(sim.credit_utilization_pct),
         }
 
-        violated_out = [
-            {
-                "policy_id": v["policy_id"],
-                "rule_name": v["rule_name"],
-                "severity": v["severity"],
-                "message": v["message"],
-                "compiled_rego_ref": self.policies.rego_ref,
-            }
-            for v in sorted(violations, key=lambda v: v["policy_id"])
-        ]
-
         remediation: dict[str, Any] | None = None
-        if decision in (Decision.QUARANTINE_APPROVAL_REQUIRED, Decision.HARD_BLOCK):
-            remediation = self._remediation(
-                quote, policy_set, evaluation_id, decision, violated_ids, floor
+        if decision == Decision.QUARANTINE_APPROVAL_REQUIRED:
+            remediation = self.open_ticket(
+                policy_set, quote.tenant_id, evaluation_id, outcome.violated_ids, l2_approvers
             )
+        elif decision == Decision.HARD_BLOCK:
+            remediation = {
+                "approval_ticket_id": None,
+                "routed_to": [],
+                "instructions": "Hard block: change the transaction; overrides are not allowed.",
+            }
+        if remediation is not None:
+            remediation.update(self._price_suggestions(quote, policy_set, outcome, floor))
 
-        latency_ms = round((time.perf_counter() - started) * 1000)
         response: dict[str, Any] = {
             "evaluation_id": evaluation_id,
             "decision": decision.value,
-            "latency_ms": latency_ms,
+            "latency_ms": 0,
             "deterministic_simulation": simulation_out,
-            "violated_policies": violated_out,
-            "policy_checks_passed": [p for p in evaluated if p not in violated_ids],
+            "violated_policies": self.violations_out(outcome),
+            "policy_checks_passed": [p for p in outcome.evaluated if p not in outcome.violated_ids],
             "remediation_workflow": remediation,
         }
-        if engine_error:
-            response["engine_error"] = engine_error
+        if autonomy != Autonomy.L3:
+            response["autonomy_level"] = autonomy.value
+            response["policy_decision"] = outcome.decision.value
+        if outcome.engine_error:
+            response["engine_error"] = outcome.engine_error
+        response["latency_ms"] = round((time.perf_counter() - started) * 1000)
 
         entry = self.vault.append(
             quote.tenant_id,
@@ -133,6 +218,7 @@ class FirewallService:
                 "opa_input": opa_input,
                 "simulation_trace": sim.trace,
                 "response": response,
+                **(audit_extra or {}),
             },
         )
         if remediation is not None:
@@ -149,46 +235,28 @@ class FirewallService:
         ]
         return max(floors) if floors else None
 
-    def _remediation(
-        self,
+    @staticmethod
+    def _price_suggestions(
         quote: CommercialQuote,
         policy_set: PolicySet,
-        evaluation_id: str,
-        decision: Decision,
-        violated_ids: set[str],
+        outcome: PolicyOutcome,
         floor: Decimal | None,
     ) -> dict[str, Any]:
-        out: dict[str, Any] = {}
-        if decision == Decision.QUARANTINE_APPROVAL_REQUIRED:
-            routed: list[str] = []
-            for pid in sorted(violated_ids):
-                for a in policy_set.by_id(pid).approvers:
-                    if a not in routed:
-                        routed.append(a)
-            ticket = self.approvals.create(
-                quote.tenant_id, evaluation_id, routed, sorted(violated_ids)
-            )
-            out["approval_ticket_id"] = ticket.approval_ticket_id
-            out["routed_to"] = routed
-        else:
-            out["approval_ticket_id"] = None
-            out["routed_to"] = []
-            out["instructions"] = "Hard block: change the transaction; overrides are not allowed."
-
-        margin_violated = any(policy_set.by_id(pid).type == "margin_floor" for pid in violated_ids)
-        if floor is not None and margin_violated:
-            lines = [
-                {
-                    "line_no": li.line_no,
-                    "suggested_unit_price": float(
-                        compliant_unit_price(
-                            li.erp_landed_cost_unit, floor, policy_set.price_increment
-                        )
-                    ),
-                }
-                for li in quote.line_items
-            ]
-            out["suggested_line_prices"] = lines
-            if len(lines) == 1:
-                out["suggested_compliant_unit_price"] = lines[0]["suggested_unit_price"]
+        margin_violated = any(
+            policy_set.by_id(pid).type == "margin_floor" for pid in outcome.violated_ids
+        )
+        if floor is None or not margin_violated:
+            return {}
+        lines = [
+            {
+                "line_no": li.line_no,
+                "suggested_unit_price": float(
+                    compliant_unit_price(li.erp_landed_cost_unit, floor, policy_set.price_increment)
+                ),
+            }
+            for li in quote.line_items
+        ]
+        out: dict[str, Any] = {"suggested_line_prices": lines}
+        if len(lines) == 1:
+            out["suggested_compliant_unit_price"] = lines[0]["suggested_unit_price"]
         return out
