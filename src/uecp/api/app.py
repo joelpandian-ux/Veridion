@@ -29,6 +29,7 @@ from uecp.api.auth import (
     Rollbacker,
 )
 from uecp.api.compiler_routes import router as compiler_router
+from uecp.api.discovery_routes import router as discovery_router
 from uecp.api.summaries import summarize
 from uecp.audit import AuditVault, InMemoryAuditVault, merkle_root
 from uecp.audit.vault import verify_chain
@@ -46,6 +47,11 @@ from uecp.compiler import (
     RecordedExtractor,
 )
 from uecp.config import Settings
+from uecp.discovery.runs import (
+    InMemoryRunStore,
+    PostgresRunStore,
+    RunRepository,
+)
 from uecp.firewall import (
     ApprovalRepository,
     ApprovalStore,
@@ -152,6 +158,12 @@ def build_stores(
     )
 
 
+def build_run_store(settings: Settings) -> RunRepository:
+    if settings.database_url:
+        return PostgresRunStore(settings.database_url)
+    return InMemoryRunStore()
+
+
 def build_extractor(settings: Settings) -> Extractor:
     if settings.compiler_recorded_dir:
         return RecordedExtractor(settings.compiler_recorded_dir)
@@ -207,6 +219,11 @@ def create_app(
     if app.state.signer.ephemeral:
         log.warning("UECP_POLICY_SIGNING_KEY not set: policy signatures use a throwaway key")
     app.include_router(compiler_router)
+    app.state.discovery_runs = build_run_store(settings)
+    app.state.connector_host_suffixes = settings.connector_host_suffixes
+    app.state.lookup_dir = settings.lookup_dir
+    app.state.compiler_model = settings.compiler_model
+    app.include_router(discovery_router)
 
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:

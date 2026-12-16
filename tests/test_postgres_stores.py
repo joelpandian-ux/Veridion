@@ -149,3 +149,26 @@ def test_draft_store_roundtrip_and_tenant_isolation() -> None:
         store.review(tenant, d.draft_id, "REJECTED", {})
     a = store.attach(tenant, d.draft_id, {"published_version": 2})
     assert store.get(tenant, d.draft_id).published_version == 2 == a.published_version
+
+
+def test_discovery_run_store_roundtrip() -> None:
+    from uecp.discovery.runs import DiscoveryRun, PostgresRunStore
+
+    assert DSN
+    store = PostgresRunStore(DSN)
+    tenant = f"tnt_{uuid.uuid4().hex[:8]}"
+    run = DiscoveryRun(
+        run_id=f"disc_{uuid.uuid4().hex}",
+        tenant_id=tenant,
+        created_at="2026-12-16T00:00:00",
+        created_by="tester",
+        source={"kind": "csv"},
+        spec_yaml="connector_spec: {}",
+        report={"totals": {"quotes_evaluated": 1}},
+    )
+    store.save(run, "native_id\nQ-1\n")
+    assert store.get(tenant, run.run_id) == run
+    assert store.csv(tenant, run.run_id) == "native_id\nQ-1\n"
+    assert [r.run_id for r in store.list(tenant)] == [run.run_id]
+    with pytest.raises(KeyError):
+        store.get("tnt_other", run.run_id)

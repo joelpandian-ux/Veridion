@@ -53,6 +53,16 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
   policy admin approves, which publishes a new policy set version signed with
   Ed25519. Future-dated rules keep the current rule in force until their
   start date.
+- **Shadow-mode discovery** (Phase 3, console > Discovery): read past quotes
+  from Salesforce (REST/SOQL), Odoo (JSON-RPC) or a CSV export without
+  writing anything, map them to the canonical quote with a YAML connector
+  spec (transforms, ERP lookup tables, tokenized sensitive fields), and replay
+  them against the active policies. The Leakage and Exposure Report prices
+  each violation in dollars (margin given away below floor, receivables above
+  the credit line, discount above the cap) and breaks it down by policy,
+  brand, channel, AI agent versus person, and largest exposures, with a CSV
+  export. Mapping suggestions come from name and type rules, plus Claude when
+  an API key is set; a person confirms the spec before any run.
 - **Load test** (`scripts/load_test.py`, CI job `load`): steady-rate test of
   evaluate + tool-intercept against Postgres, gated on p95 < 250 ms.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
@@ -162,6 +172,10 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 | POST | `/v1/policies/drafts/{id}/review` | Approve (publish + sign) or reject a draft; not by its uploader |
 | GET | `/v1/policies/signing-key` | Public key that verifies policy signatures |
 | POST | `/v1/policies/preview` | Conflicts + which recent decisions a draft would change |
+| POST | `/v1/connectors/suggest-mapping` | Suggested field mappings and a draft YAML spec for a source |
+| POST | `/v1/connectors/preview` | Apply a spec to a few source rows; canonical objects or errors |
+| POST | `/v1/discovery/runs` | Read-only pull + replay; stores a Leakage and Exposure Report |
+| GET | `/v1/discovery/runs`, `/v1/discovery/runs/{id}`, `/v1/discovery/runs/{id}.csv` | Reports and findings export |
 | GET | `/v1/evaluations` | Recent evaluations, newest first (console) |
 | GET | `/v1/approvals` | List approval tickets (`?status=PENDING`) |
 | POST | `/v1/approvals/{id}/decision` | Approve or reject a quarantined transaction |
@@ -183,6 +197,9 @@ src/uecp/audit/        hash-chained audit vault (memory + Postgres)
 src/uecp/api/          FastAPI edge API
 src/uecp/agent_gateway/ MCP server that routes agent write tools through UECP
 src/uecp/compiler/     SOP -> rules: extraction, checks, compile, drafts, signing
+src/uecp/connectors/   YAML mapping contract, transforms, read-only adapters, mapping suggestions
+src/uecp/discovery/    replay of historical records and the Leakage and Exposure Report
+fixtures/connectors/   sample Salesforce quote export, its mapping spec and ERP lookup tables
 fixtures/sops/         gold SOP suite for the compiler (expected rules)
 policies/uecp/         Rego rules and Rego unit tests
 policies/tenants/      per-tenant policy sets and agent tool autonomy caps (JSON)
@@ -248,6 +265,24 @@ Without API access, `UECP_COMPILER_RECORDED_DIR=fixtures/sops/recorded`
 replays the reference extractions for the sample SOPs in `fixtures/sops/`.
 `scripts/eval_compiler.py` measures a model's precision and recall on that
 suite (target: 98% precision).
+
+## Discovery setup
+
+Try it with the sample data: in the console open Discovery, choose
+`fixtures/connectors/salesforce_quote_lines.csv`, paste
+`fixtures/connectors/salesforce_quote.yaml` as the spec, and run with
+`UECP_LOOKUP_DIR=fixtures/connectors/lookups` set on the API. The sample
+includes the CDM worked example Q-904821 ($5,700 below the 22% floor).
+
+For live pulls, send a `salesforce` source (instance URL + access token of a
+read-only integration user) or an `odoo` source (URL, database, user,
+password) to `POST /v1/discovery/runs`. Credentials are used once and never
+stored. The API only connects to `https` hosts ending in
+`UECP_CONNECTOR_HOST_SUFFIXES` (default `salesforce.com,force.com,odoo.com`).
+CRMs rarely hold landed cost or receivables, so specs fill those from ERP
+lookup tables (`UECP_LOOKUP_DIR/<NAME>.json`, or inline `lookups` in the
+request). Fields listed in `privacy_guardrails.tokenize_fields` are replaced by
+a keyed HMAC token (`UECP_TOKENIZATION_KEY`) before mapping.
 
 ## Performance
 

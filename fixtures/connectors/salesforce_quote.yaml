@@ -1,0 +1,35 @@
+# Maps a Salesforce CPQ Quote (with QuoteLineItems) to the canonical CommercialQuote.
+# Salesforce has no landed cost or AR balance, so those come from ERP lookup tables.
+connector_spec:
+  adapter_id: "salesforce_cpq_rest"
+  canonical_target: "CommercialQuote"
+  source_object: "Quote"
+  sync_mode: "POLL"
+  cursor_field: "LastModifiedDate"
+  group_by: "Id"
+  privacy_guardrails:
+    tokenize_fields: ["Account.TaxId__c"]
+  constants:
+    source_system.vendor: "salesforce_cpq"
+    source_system.instance: "na-prod-01"
+    actor_context.requested_action: "COMMIT_QUOTE"
+  field_mappings:
+    - {source: "Name", target: "source_system.native_id"}
+    - {source: "Legal_Entity__c", target: "legal_entity.uecp_entity_id"}
+    - {source: "Legal_Entity__c", target: "legal_entity.jurisdiction", lookup_table: "ENTITY_JURISDICTION"}
+    - {source: "CurrencyIsoCode", target: "legal_entity.currency", transform: "UPPER"}
+    - {source: "Brand__c", target: "brand_context.brand_code", transform: "SLUG"}
+    - {source: "Sales_Channel__c", target: "brand_context.channel", transform: "SLUG"}
+    - {source: "Account.Id", target: "counterparty.uecp_party_id"}
+    - {source: "Account.TaxId__c", target: "counterparty.tax_id_hash"}
+    - {source: "Account.Id", target: "counterparty.credit_limit_usd", lookup_table: "CREDIT_LIMIT_USD"}
+    - {source: "Account.Id", target: "counterparty.current_ar_exposure_usd", lookup_table: "AR_EXPOSURE_USD"}
+    - {source: "Created_By_Agent__c", target: "actor_context.actor_type", transform: "BOOL_TO_ACTOR_TYPE"}
+    - {source: "Agent_Id__c", target: "actor_context.agent_id", required: false}
+    - {source: "Owner.Alias", target: "actor_context.user_id", required: false}
+    - {source: "QuoteLineItems.Product2.ProductCode", target: "line_items[].uecp_sku_id", transform: "TRIM", lookup_table: "SKU_ID"}
+    - {source: "QuoteLineItems.Quantity", target: "line_items[].qty", transform: "TO_DECIMAL"}
+    - {source: "QuoteLineItems.ListPrice", target: "line_items[].list_unit_price", transform: "TO_DECIMAL"}
+    - {source: "QuoteLineItems.UnitPrice", target: "line_items[].proposed_unit_price", transform: "TO_DECIMAL"}
+    - {source: "QuoteLineItems.Discount", target: "line_items[].discount_pct", transform: "TO_DECIMAL", required: false}
+    - {source: "QuoteLineItems.Product2.ProductCode", target: "line_items[].erp_landed_cost_unit", transform: "TRIM", lookup_table: "STANDARD_COST_USD"}

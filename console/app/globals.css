@@ -91,3 +91,5 @@ table.editor td:first-child { min-width: 260px; }
 .issue.warn { background: var(--warn-bg, #fff6e0); color: var(--warn, #8a5a00); }
 pre.doc { white-space: pre-wrap; background: var(--panel); padding: 12px; border-radius: 8px; font-size: 12px; }
 tr.selected td { background: var(--panel); }
+.discovery { display: grid; gap: 8px; max-width: 980px; margin-bottom: 24px; }
+.discovery textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }

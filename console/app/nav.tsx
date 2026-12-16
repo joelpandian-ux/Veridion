@@ -15,6 +15,7 @@ export function Nav() {
     { href: "/approvals", label: "Approvals" },
     { href: "/policies", label: "Policies" },
     { href: "/compiler", label: "Policy compiler" },
+    { href: "/discovery", label: "Discovery" },
     ...(canManageClients ? [{ href: "/clients", label: "API clients" }] : []),
   ];
   return (

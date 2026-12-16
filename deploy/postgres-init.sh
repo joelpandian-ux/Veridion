@@ -14,4 +14,5 @@ GRANT SELECT, INSERT, UPDATE ON policy_sets TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON api_clients TO uecp_app;
 GRANT EXECUTE ON FUNCTION api_client_lookup(text) TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON policy_drafts TO uecp_app;
+GRANT SELECT, INSERT ON discovery_runs TO uecp_app;
 SQL

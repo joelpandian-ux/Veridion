@@ -180,6 +180,110 @@ export interface AuditVerify {
   merkle_root: string;
 }
 
+export interface MappingSuggestion {
+  target: string;
+  source: string | null;
+  confidence: number;
+  reason: string;
+  transform: string | null;
+  lookup_table: string | null;
+  proposer: string;
+}
+
+export interface SuggestResult {
+  fields: { name: string; type: string }[];
+  suggestions: MappingSuggestion[];
+  proposer: string;
+  note: string | null;
+  draft_spec_yaml: string;
+}
+
+export interface CsvSource {
+  kind: "csv";
+  filename: string;
+  text: string;
+}
+
+export interface PreviewMapping {
+  rows: number;
+  objects: unknown[];
+  errors: { record: string; errors: string[] }[];
+}
+
+export type Category = "margin_leakage_usd" | "credit_overexposure_usd" | "discount_overage_usd";
+
+export interface ReportTotals extends Record<Category, number> {
+  quotes_evaluated: number;
+  quotes_flagged: number;
+  revenue_evaluated_usd: number;
+  revenue_flagged_usd: number;
+  would_have_been: Record<string, number>;
+}
+
+export interface GroupRow extends Partial<Record<Category, number>> {
+  key: string;
+  label?: string;
+  quotes: number;
+  impact_usd?: number;
+  category?: Category | "other";
+}
+
+export interface Offender extends Record<Category, number> {
+  native_id: string;
+  brand_code: string;
+  channel: string;
+  actor_type: string;
+  actor: string;
+  gross_revenue_usd: number;
+  gross_margin_pct: number;
+  would_have_been: Decision;
+  violations: { policy_id: string; rule_name: string; message: string; impact_usd: number }[];
+}
+
+export interface LeakageReport {
+  tenant_id: string;
+  policy_set_version: number;
+  as_of: string;
+  generated_at: string;
+  records_read: number;
+  mapping_errors: { record: string; errors: string[] }[];
+  mapping_error_count: number;
+  engine_errors: number;
+  totals: ReportTotals;
+  by_policy: GroupRow[];
+  by_brand: GroupRow[];
+  by_channel: GroupRow[];
+  by_actor_type: GroupRow[];
+  by_actor: GroupRow[];
+  top_offenders: Offender[];
+  note: string;
+}
+
+export interface DiscoveryRunSummary {
+  run_id: string;
+  created_at: string;
+  created_by: string;
+  source: Record<string, string>;
+  policy_set_version: number;
+  totals: ReportTotals;
+  mapping_error_count: number;
+}
+
+export interface DiscoveryRun {
+  run_id: string;
+  created_at: string;
+  created_by: string;
+  source: Record<string, string>;
+  spec_yaml: string;
+  report: LeakageReport;
+}
+
+export interface RunInput {
+  source: CsvSource;
+  spec_yaml: string;
+  lookups?: Record<string, Record<string, unknown>>;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
@@ -198,6 +302,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(`${res.status} ${res.statusText}: ${text}`);
   }
   return (await res.json()) as T;
+}
+
+async function requestText(path: string): Promise<string> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: "no-store",
+  });
+  if (res.status === 401) throw new Unauthorized("Your session has expired. Sign in again.");
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.text();
 }
 
 export const api = {
@@ -247,4 +362,16 @@ export const api = {
   disableClient: (id: string) =>
     request<ApiClient>(`/v1/clients/${encodeURIComponent(id)}/disable`, { method: "POST" }),
   verify: () => request<AuditVerify>("/v1/audit/verify"),
+  suggestMapping: (source: CsvSource, use_claude: boolean) =>
+    request<SuggestResult>("/v1/connectors/suggest-mapping", {
+      method: "POST",
+      body: JSON.stringify({ source, source_object: "Quote", group_by: "Id", use_claude }),
+    }),
+  previewMapping: (input: RunInput) =>
+    request<PreviewMapping>("/v1/connectors/preview", { method: "POST", body: JSON.stringify(input) }),
+  startRun: (input: RunInput) =>
+    request<DiscoveryRun>("/v1/discovery/runs", { method: "POST", body: JSON.stringify(input) }),
+  runs: () => request<{ runs: DiscoveryRunSummary[] }>("/v1/discovery/runs").then((r) => r.runs),
+  run: (id: string) => request<DiscoveryRun>(`/v1/discovery/runs/${encodeURIComponent(id)}`),
+  runCsv: (id: string) => requestText(`/v1/discovery/runs/${encodeURIComponent(id)}.csv`),
 };

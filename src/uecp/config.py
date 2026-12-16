@@ -29,6 +29,9 @@ class Settings:
     compiler_model: str = "claude-opus-5-5"
     compiler_recorded_dir: Path | None = None
     policy_signing_key: str | None = None
+    # Discovery: hosts live connectors may reach, and server-side lookup tables.
+    connector_host_suffixes: tuple[str, ...] = ("salesforce.com", "force.com", "odoo.com")
+    lookup_dir: Path | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -53,6 +56,16 @@ class Settings:
                 else None
             ),
             policy_signing_key=os.environ.get("UECP_POLICY_SIGNING_KEY") or None,
+            connector_host_suffixes=tuple(
+                h.strip().lower()
+                for h in os.environ.get(
+                    "UECP_CONNECTOR_HOST_SUFFIXES", "salesforce.com,force.com,odoo.com"
+                ).split(",")
+                if h.strip()
+            ),
+            lookup_dir=Path(os.environ["UECP_LOOKUP_DIR"])
+            if os.environ.get("UECP_LOOKUP_DIR")
+            else None,
             cors_origins=tuple(
                 o.strip()
                 for o in os.environ.get("UECP_CORS_ORIGINS", "http://localhost:3000").split(",")
