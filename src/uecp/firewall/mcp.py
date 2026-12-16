@@ -144,6 +144,10 @@ class McpGateway:
             token,
             {"evaluation_id": evaluation_id, "compensation": compensation},
         )
+        # Link back from the evaluation, so its audit packet and lineage show the token.
+        self.fw.vault.append(
+            tenant_id, "write.compensation_available", evaluation_id, {"token": token}
+        )
         return token
 
     # ------------------------------------------------------------------- quote
@@ -165,7 +169,12 @@ class McpGateway:
             quote,
             autonomy=level,
             l2_approvers=cfg.l2_approvers,
-            audit_extra={"mcp": req.model_dump(mode="json", exclude={"tool_arguments"})},
+            audit_extra={
+                "mcp": {
+                    **req.model_dump(mode="json", exclude={"tool_arguments"}),
+                    "idempotency_key": idem,
+                }
+            },
         )
         result["autonomy_level"] = level.value
         result["adjusted_arguments"] = None

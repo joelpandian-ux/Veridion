@@ -20,8 +20,10 @@ Run it with ``uecp-mcp`` (stdio, for local agents) or
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import threading
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +33,8 @@ from mcp.server.mcpserver import MCPServer
 
 from uecp.agent_gateway.client import UecpClient, UecpError
 from uecp.agent_gateway.executor import Executor, SandboxExecutor
+
+log = logging.getLogger(__name__)
 
 # MCP tool name -> UECP registered tool name.
 TOOLS = {
@@ -165,6 +169,30 @@ class GatewayTools:
             receipt = {**receipt, "uecp_report_error": str(exc)}
         return receipt
 
+    def run_rollbacks(self) -> list[dict[str, Any]]:
+        """Carry out rollbacks people requested in UECP, and report each outcome.
+
+        The compensating write uses the token as its idempotency key, so a
+        retried or duplicated pickup never undoes twice.
+        """
+        done: list[dict[str, Any]] = []
+        for rb in self.uecp.pending_rollbacks():
+            token = rb["rollback_compensation_token"]
+            comp = rb.get("compensation") or {}
+            try:
+                receipt = self.executor.execute(
+                    comp["tool"], dict(comp.get("arguments") or {}), f"rollback:{token}"
+                )
+                outcome: dict[str, Any] = {"success": True, "receipt": receipt}
+            except Exception as exc:  # noqa: BLE001 - any connector failure is reported
+                outcome = {"success": False, "error": f"{type(exc).__name__}: {exc}"}
+            try:
+                self.uecp.report_rollback(token, outcome)
+            except UecpError as exc:
+                outcome["uecp_report_error"] = str(exc)
+            done.append({"rollback_compensation_token": token, **outcome})
+        return done
+
 
 def _apply_adjustments(
     arguments: dict[str, Any], adjusted: dict[str, Any] | None
@@ -234,6 +262,16 @@ def build_server(tools: GatewayTools) -> MCPServer[Any]:
     return server
 
 
+def _rollback_loop(tools: GatewayTools, every: float) -> None:
+    while True:
+        try:
+            for r in tools.run_rollbacks():
+                log.info("rollback %s: %s", r["rollback_compensation_token"], r["success"])
+        except Exception:  # noqa: BLE001 - keep polling through transient errors
+            log.exception("rollback poll failed")
+        time.sleep(every)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="UECP MCP agent gateway")
     ap.add_argument("--url", default=os.environ.get("UECP_URL", "http://localhost:8443"))
@@ -253,9 +291,19 @@ def main() -> None:
         default=Path(sandbox_log) if sandbox_log else None,
         help="append sandbox writes to this JSONL file",
     )
+    ap.add_argument(
+        "--rollback-poll-seconds",
+        type=float,
+        default=float(os.environ.get("UECP_ROLLBACK_POLL_SECONDS", "15")),
+        help="how often to pick up rollbacks requested in UECP (0 turns it off)",
+    )
     args = ap.parse_args()
     client = UecpClient(args.url, os.environ["UECP_CLIENT_ID"], os.environ["UECP_CLIENT_SECRET"])
     tools = GatewayTools(client, SandboxExecutor(args.sandbox_log), args.agent, args.mode)
+    if args.rollback_poll_seconds > 0:
+        threading.Thread(
+            target=_rollback_loop, args=(tools, args.rollback_poll_seconds), daemon=True
+        ).start()
     server = build_server(tools)
     if args.transport == "stdio":
         server.run("stdio")

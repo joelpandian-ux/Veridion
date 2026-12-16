@@ -83,3 +83,10 @@ class UecpClient:
 
     def report_execution(self, evaluation_id: str, outcome: dict[str, Any]) -> dict[str, Any]:
         return self._call("POST", f"/v1/mcp/executions/{evaluation_id}", json=outcome)
+
+    def pending_rollbacks(self) -> list[dict[str, Any]]:
+        rollbacks: list[dict[str, Any]] = self._call("GET", "/v1/mcp/rollbacks")["rollbacks"]
+        return rollbacks
+
+    def report_rollback(self, token: str, outcome: dict[str, Any]) -> dict[str, Any]:
+        return self._call("POST", f"/v1/mcp/rollbacks/{token}/result", json=outcome)

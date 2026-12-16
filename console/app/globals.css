@@ -93,3 +93,11 @@ pre.doc { white-space: pre-wrap; background: var(--panel); padding: 12px; border
 tr.selected td { background: var(--panel); }
 .discovery { display: grid; gap: 8px; max-width: 980px; margin-bottom: 24px; }
 .discovery textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.lineage { display: grid; grid-template-columns: repeat(5, minmax(160px, 1fr)); gap: 12px; align-items: start; margin: 12px 0 20px; }
+.lcol h3 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted, #666); }
+.lnode { display: grid; gap: 4px; margin-bottom: 8px; padding: 10px 12px; }
+.effects { display: grid; gap: 6px; max-width: 720px; margin: 12px 0 20px; }
+.effect { display: grid; grid-template-columns: 200px 1fr 110px; gap: 8px; align-items: center; }
+.effect .bar { height: 14px; border-radius: 3px; }
+.effect .bar.pos { background: #2e7d4f; }
+.effect .bar.neg { background: #b3402e; }

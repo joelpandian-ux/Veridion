@@ -31,6 +31,7 @@ from uecp.api.auth import (
 from uecp.api.compiler_routes import router as compiler_router
 from uecp.api.discovery_routes import router as discovery_router
 from uecp.api.summaries import summarize
+from uecp.api.trace_routes import router as trace_router
 from uecp.audit import AuditVault, InMemoryAuditVault, merkle_root
 from uecp.audit.vault import verify_chain
 from uecp.auth import ROLES, Permission, Principal, TokenIssuer
@@ -52,6 +53,7 @@ from uecp.discovery.runs import (
     PostgresRunStore,
     RunRepository,
 )
+from uecp.entities.store import InMemoryResolutionStore, PostgresResolutionStore
 from uecp.firewall import (
     ApprovalRepository,
     ApprovalStore,
@@ -114,6 +116,14 @@ class ExecutionReport(BaseModel):
     tool: str
     idempotency_key: str
     receipt: dict[str, Any]
+
+
+class RollbackResult(BaseModel):
+    """Outcome of a compensating write, reported by the agent gateway."""
+
+    success: bool
+    receipt: dict[str, Any] | None = None
+    error: str | None = None
 
 
 class NewClient(BaseModel):
@@ -224,6 +234,12 @@ def create_app(
     app.state.lookup_dir = settings.lookup_dir
     app.state.compiler_model = settings.compiler_model
     app.include_router(discovery_router)
+    app.state.resolutions = (
+        PostgresResolutionStore(settings.database_url)
+        if settings.database_url
+        else InMemoryResolutionStore()
+    )
+    app.include_router(trace_router)
 
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:
@@ -358,11 +374,24 @@ def create_app(
     ) -> dict[str, Any]:
         """Link an allowed (or approved) write to the target system's receipt."""
         entries = svc.vault.by_ref(p.tenant_id, evaluation_id)
-        intercept = next((e for e in entries if e.kind == "mcp.tool_intercept"), None)
+        # Agent writes are recorded as mcp.tool_intercept, or as firewall.evaluation
+        # (with an "mcp" section) when the tool goes through the quote firewall.
+        intercept = next(
+            (
+                e
+                for e in entries
+                if e.kind == "mcp.tool_intercept"
+                or (e.kind == "firewall.evaluation" and "mcp" in e.payload)
+            ),
+            None,
+        )
         if intercept is None:
             raise HTTPException(404, "unknown evaluation")
         response = intercept.payload.get("response", intercept.payload)
-        if body.idempotency_key != response.get("idempotency_key"):
+        expected = response.get("idempotency_key") or intercept.payload.get("mcp", {}).get(
+            "idempotency_key"
+        )
+        if body.idempotency_key != expected:
             raise HTTPException(409, "idempotency_key does not match the evaluation")
         decision = response.get("decision")
         approved = any(
@@ -386,10 +415,12 @@ def create_app(
 
     @app.post("/v1/writes/rollback/{token}")
     def rollback(token: str, p: Rollbacker, svc: Firewall) -> dict[str, Any]:
-        """Record a rollback request for a write UECP let through.
+        """Request the compensating action for a write UECP let through.
 
-        Executing the compensating call needs write-back connectors (Phase 4);
-        until then this returns the compensation plan with status PLANNED.
+        The request is queued (status PLANNED). The MCP agent gateway that holds
+        the write-back connection picks it up from ``GET /v1/mcp/rollbacks``,
+        runs the compensating tool and reports the outcome, which moves the
+        status to ROLLED_BACK or FAILED (see ``GET /v1/writes/rollback/{token}``).
         """
         entries = svc.vault.by_ref(p.tenant_id, token)
         comp = [e for e in entries if e.kind == "write.compensation"]
@@ -403,6 +434,73 @@ def create_app(
             "rollback_compensation_token": token,
             "status": "PLANNED",
             **plan,
+            "audit_vault_entry_hash": "0x" + entry.entry_hash,
+        }
+
+    def _rollback_state(entries: list[Any]) -> str:
+        kinds = {e.kind for e in entries}
+        if "write.rolled_back" in kinds:
+            return "ROLLED_BACK"
+        if "write.rollback_failed" in kinds:
+            return "FAILED"
+        if "write.rollback_requested" in kinds:
+            return "PLANNED"
+        return "AVAILABLE"
+
+    @app.get("/v1/writes/rollback/{token}")
+    def rollback_status(token: str, p: Reader, svc: Firewall) -> dict[str, Any]:
+        entries = svc.vault.by_ref(p.tenant_id, token)
+        comp = next((e for e in entries if e.kind == "write.compensation"), None)
+        if comp is None:
+            raise HTTPException(404, "unknown rollback token")
+        done = next(
+            (e for e in entries if e.kind in ("write.rolled_back", "write.rollback_failed")), None
+        )
+        return {
+            "rollback_compensation_token": token,
+            "status": _rollback_state(entries),
+            **comp.payload,
+            "result": done.payload if done else None,
+        }
+
+    @app.get("/v1/mcp/rollbacks")
+    def pending_rollbacks(p: Agent, svc: Firewall, limit: int = 50) -> dict[str, Any]:
+        """Rollbacks requested and not yet carried out, oldest first, for the gateway."""
+        out = []
+        for e in reversed(svc.vault.recent(p.tenant_id, ("write.rollback_requested",), 500)):
+            entries = svc.vault.by_ref(p.tenant_id, e.ref_id)
+            if _rollback_state(entries) != "PLANNED":
+                continue
+            out.append(
+                {
+                    "rollback_compensation_token": e.ref_id,
+                    "evaluation_id": e.payload.get("evaluation_id"),
+                    "compensation": e.payload.get("compensation"),
+                    "requested_by": e.payload.get("requested_by"),
+                    "requested_at": e.recorded_at,
+                }
+            )
+            if len(out) >= limit:
+                break
+        return {"rollbacks": out}
+
+    @app.post("/v1/mcp/rollbacks/{token}/result")
+    def rollback_result(
+        token: str, body: RollbackResult, p: Agent, svc: Firewall
+    ) -> dict[str, Any]:
+        entries = svc.vault.by_ref(p.tenant_id, token)
+        state = _rollback_state(entries)
+        if state == "AVAILABLE":
+            raise HTTPException(409, "no rollback was requested for this token")
+        if state != "PLANNED":
+            raise HTTPException(409, f"rollback already {state.lower().replace('_', ' ')}")
+        kind = "write.rolled_back" if body.success else "write.rollback_failed"
+        entry = svc.vault.append(
+            p.tenant_id, kind, token, {**body.model_dump(), "reported_by": p.subject}
+        )
+        return {
+            "rollback_compensation_token": token,
+            "status": "ROLLED_BACK" if body.success else "FAILED",
             "audit_vault_entry_hash": "0x" + entry.entry_hash,
         }
 

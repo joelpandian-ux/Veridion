@@ -64,7 +64,11 @@ def test_allowed_write_runs_with_adjusted_price_and_is_linked_in_audit(api: Test
     assert sandbox.writes[0]["arguments"]["transfer_price_usd"] == 284.61
     assert "adjustment_reason" not in sandbox.writes[0]["arguments"]
     assert sandbox.writes[0]["idempotency_key"] == out["idempotency_key"]
-    assert packet(api, out["evaluation_id"]) == ["mcp.tool_intercept", "write.executed"]
+    assert packet(api, out["evaluation_id"]) == [
+        "mcp.tool_intercept",
+        "write.compensation_available",
+        "write.executed",
+    ]
 
 
 def test_retry_does_not_write_twice(api: TestClient) -> None:
@@ -154,3 +158,20 @@ def test_mcp_protocol_round_trip(api: TestClient) -> None:
     assert names == ["check_approval", "crm_commit_quote", "erp_create_intercompany_sto"]
     assert result["status"] == "committed"
     assert len(sandbox.writes) == 1
+
+
+def test_allowed_quote_write_is_linked_in_audit(
+    api: TestClient, spec_quote: dict[str, Any]
+) -> None:
+    tools, sandbox = gateway(api, "AUTONOMOUS_L3")
+    quote = copy.deepcopy(spec_quote)
+    quote["line_items"][0]["proposed_unit_price"] = 360.00  # above the 22% floor
+    quote["counterparty"]["current_ar_exposure_usd"] = 100000
+    out = tools.call("crm_commit_quote", quote)
+    assert out["status"] == "committed", out
+    assert len(sandbox.writes) == 1
+    assert packet(api, out["evaluation_id"]) == [
+        "firewall.evaluation",
+        "write.compensation_available",
+        "write.executed",
+    ]

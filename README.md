@@ -63,6 +63,25 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
   brand, channel, AI agent versus person, and largest exposures, with a CSV
   export. Mapping suggestions come from name and type rules, plus Claude when
   an API key is set; a person confirms the spec before any run.
+- **Entity resolution** (Phase 4, console > Entities): customers and products
+  from different systems grouped into golden records. Shared tax id, DUNS,
+  LEI, GTIN or MPN joins records; different tax ids never merge; close names
+  go to a review queue, and reviewers' decisions are kept. Golden ids stay
+  stable across runs, and the crosswalk works as a connector lookup table.
+- **Lineage** (console > Lineage and evidence, or click an evaluation): one
+  graph from source record and agent, through the rules and policy version
+  (and the SOP it was compiled from), to the approval, the write and its
+  rollback, each box tied to its audit vault entry.
+- **Margin variance to cause** (console > Margin variance): the change in
+  gross margin between two periods split into volume, mix, price, cost, new
+  and dropped products, adding up exactly; the price effect is traced to the
+  agent or person and to the firewall outcome (e.g. an approved override).
+- **Rollback execution**: a rollback requested in UECP is picked up by the
+  MCP agent gateway, which runs the compensating write (idempotent per token)
+  and reports ROLLED_BACK or FAILED.
+- **Signed evidence export**: every audit record in a date window with a
+  signed manifest (Merkle root, chain anchor, chain status);
+  `scripts/verify_audit_export.py` checks it offline.
 - **Load test** (`scripts/load_test.py`, CI job `load`): steady-rate test of
   evaluate + tool-intercept against Postgres, gated on p95 < 250 ms.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
@@ -176,6 +195,14 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 | POST | `/v1/connectors/preview` | Apply a spec to a few source rows; canonical objects or errors |
 | POST | `/v1/discovery/runs` | Read-only pull + replay; stores a Leakage and Exposure Report |
 | GET | `/v1/discovery/runs`, `/v1/discovery/runs/{id}`, `/v1/discovery/runs/{id}.csv` | Reports and findings export |
+| POST | `/v1/entities/resolve` | Match parties or SKUs across systems into golden records |
+| GET | `/v1/entities/{kind}`, `/v1/entities/{kind}/crosswalk` | Current golden records; source id to golden id |
+| POST | `/v1/entities/{kind}/review` | Confirm or reject a suggested match |
+| GET | `/v1/lineage/{evaluation_id}` | Lineage graph for one decision |
+| GET | `/v1/variance` | Margin change between two periods, by effect and cause |
+| GET | `/v1/writes/rollback/{token}` | Rollback status |
+| GET | `/v1/mcp/rollbacks`, POST `/v1/mcp/rollbacks/{token}/result` | Gateway picks up and reports rollbacks |
+| GET | `/v1/audit/export?from=&to=` | Signed evidence bundle |
 | GET | `/v1/evaluations` | Recent evaluations, newest first (console) |
 | GET | `/v1/approvals` | List approval tickets (`?status=PENDING`) |
 | POST | `/v1/approvals/{id}/decision` | Approve or reject a quarantined transaction |
@@ -198,6 +225,9 @@ src/uecp/api/          FastAPI edge API
 src/uecp/agent_gateway/ MCP server that routes agent write tools through UECP
 src/uecp/compiler/     SOP -> rules: extraction, checks, compile, drafts, signing
 src/uecp/connectors/   YAML mapping contract, transforms, read-only adapters, mapping suggestions
+src/uecp/entities/     entity resolution (golden records, crosswalk)
+src/uecp/lineage/      lineage graph from the audit vault
+src/uecp/variance/     price / volume / mix / cost decomposition with attribution
 src/uecp/discovery/    replay of historical records and the Leakage and Exposure Report
 fixtures/connectors/   sample Salesforce quote export, its mapping spec and ERP lookup tables
 fixtures/sops/         gold SOP suite for the compiler (expected rules)

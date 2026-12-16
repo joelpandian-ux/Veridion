@@ -284,6 +284,65 @@ export interface RunInput {
   lookups?: Record<string, Record<string, unknown>>;
 }
 
+export interface LineageNode {
+  id: string;
+  type: string;
+  label: string;
+  detail: Record<string, unknown>;
+  entry_hash: string | null;
+  recorded_at: string | null;
+}
+
+export interface Lineage {
+  evaluation_id: string;
+  nodes: LineageNode[];
+  edges: { source: string; target: string; relation: string }[];
+}
+
+export interface Golden {
+  uecp_id: string;
+  kind: string;
+  name: string;
+  keys: Record<string, string>;
+  source_refs: { vendor: string; instance: string; native_id: string; name: string }[];
+  evidence: { a: string; b: string; score: number; reasons: string[] }[];
+}
+
+export interface Resolution {
+  resolution_id: string;
+  kind: "party" | "sku";
+  created_at: string;
+  created_by: string;
+  decisions: { a: string; b: string; same: boolean; by: string }[];
+  result: {
+    golden: Golden[];
+    review: { a: string; b: string; score: number; reasons: string[] }[];
+    summary: { source_records: number; golden_records: number; merged: number; needs_review: number };
+  };
+}
+
+export interface EntityRecordIn {
+  vendor: string;
+  instance?: string;
+  native_id: string;
+  name: string;
+  country?: string;
+  keys?: Record<string, string>;
+}
+
+export interface Variance {
+  periods: { base: string[]; current: string[] };
+  base: { quotes: number; margin_usd: number; revenue_usd: number };
+  current: { quotes: number; margin_usd: number; revenue_usd: number };
+  change_usd: number;
+  effects: Record<string, number>;
+  price_effect_by_actor: { key: string; price_effect_usd: number }[];
+  price_effect_by_actor_type: { key: string; price_effect_usd: number }[];
+  price_effect_by_cause: { key: string; price_effect_usd: number }[];
+  largest_price_effects: { native_id: string; actor: string; uecp_sku_id: string; price_effect_usd: number; cause: string }[];
+  excluded_quotes: { base: number; current: number; why: string };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
   const res = await fetch(`${API_URL}${path}`, {
@@ -373,5 +432,23 @@ export const api = {
     request<DiscoveryRun>("/v1/discovery/runs", { method: "POST", body: JSON.stringify(input) }),
   runs: () => request<{ runs: DiscoveryRunSummary[] }>("/v1/discovery/runs").then((r) => r.runs),
   run: (id: string) => request<DiscoveryRun>(`/v1/discovery/runs/${encodeURIComponent(id)}`),
+  lineage: (id: string) => request<Lineage>(`/v1/lineage/${encodeURIComponent(id)}`),
+  entities: (kind: "party" | "sku") => request<Resolution>(`/v1/entities/${kind}`),
+  resolveEntities: (kind: "party" | "sku", records: EntityRecordIn[], replace: boolean) =>
+    request<Resolution>("/v1/entities/resolve", {
+      method: "POST",
+      body: JSON.stringify({ kind, records, replace }),
+    }),
+  reviewMatch: (kind: "party" | "sku", a: string, b: string, same: boolean) =>
+    request<Resolution>(`/v1/entities/${kind}/review`, {
+      method: "POST",
+      body: JSON.stringify({ a, b, same }),
+    }),
+  variance: (q: { base_from: string; base_to: string; current_from: string; current_to: string }) =>
+    request<Variance>(`/v1/variance?${new URLSearchParams(q).toString()}`),
+  auditExport: (from: string, to?: string) =>
+    requestText(`/v1/audit/export?${new URLSearchParams(to ? { from, to } : { from }).toString()}`),
+  requestRollback: (token: string) =>
+    request<{ status: string }>(`/v1/writes/rollback/${encodeURIComponent(token)}`, { method: "POST" }),
   runCsv: (id: string) => requestText(`/v1/discovery/runs/${encodeURIComponent(id)}.csv`),
 };

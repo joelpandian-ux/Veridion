@@ -172,3 +172,27 @@ def test_discovery_run_store_roundtrip() -> None:
     assert [r.run_id for r in store.list(tenant)] == [run.run_id]
     with pytest.raises(KeyError):
         store.get("tnt_other", run.run_id)
+
+
+def test_resolution_store_latest_wins() -> None:
+    from uecp.entities.store import PostgresResolutionStore, StoredResolution
+
+    assert DSN
+    store = PostgresResolutionStore(DSN)
+    tenant = f"tnt_{uuid.uuid4().hex[:8]}"
+    for i in range(2):
+        store.save(
+            StoredResolution(
+                resolution_id=f"res_{i}_{uuid.uuid4().hex[:6]}",
+                tenant_id=tenant,
+                kind="party",
+                created_at=f"2026-12-16T00:00:0{i}",
+                created_by="t",
+                records=[],
+                decisions=[],
+                result={"n": i},
+            )
+        )
+    latest = store.latest(tenant, "party")
+    assert latest is not None and latest.result == {"n": 1}
+    assert store.latest(tenant, "sku") is None
