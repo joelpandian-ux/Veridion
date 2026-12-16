@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veridion.dev/schemas/cdm/v1.2/BillOfMaterials.json",
+  "$defs": {
+    "BomComponent": {
+      "additionalProperties": false,
+      "properties": {
+        "uecp_sku_id": {
+          "title": "Uecp Sku Id",
+          "type": "string"
+        },
+        "qty_per": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Qty Per"
+        },
+        "uom_iso": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Uom Iso"
+        },
+        "substitute_sku_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Substitute Sku Ids",
+          "type": "array"
+        },
+        "safety_critical": {
+          "default": false,
+          "title": "Safety Critical",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "uecp_sku_id",
+        "qty_per"
+      ],
+      "title": "BomComponent",
+      "type": "object"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "Deterministic source lineage key: where a canonical record came from.",
+      "properties": {
+        "vendor": {
+          "description": "Source system type, e.g. salesforce_cpq, sap_s4hana",
+          "title": "Vendor",
+          "type": "string"
+        },
+        "instance": {
+          "description": "Source system instance, e.g. na-prod-01",
+          "title": "Instance",
+          "type": "string"
+        },
+        "native_id": {
+          "description": "Primary key in the source system",
+          "title": "Native Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "instance",
+        "native_id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "uecp_bom_id": {
+      "title": "Uecp Bom Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "parent_sku_id": {
+      "title": "Parent Sku Id",
+      "type": "string"
+    },
+    "revision": {
+      "title": "Revision",
+      "type": "string"
+    },
+    "eco_number": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Eco Number"
+    },
+    "plant_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Plant Code"
+    },
+    "effective_from": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Effective From"
+    },
+    "components": {
+      "items": {
+        "$ref": "#/$defs/BomComponent"
+      },
+      "title": "Components",
+      "type": "array"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "title": "Source Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "uecp_bom_id",
+    "tenant_id",
+    "parent_sku_id",
+    "revision",
+    "components"
+  ],
+  "title": "BillOfMaterials",
+  "type": "object"
+}

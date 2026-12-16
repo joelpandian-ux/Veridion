@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://veridion.dev/schemas/cdm/v1.2/LegalEntity.json",
+  "$defs": {
+    "SourceRef": {
+      "additionalProperties": false,
+      "description": "Deterministic source lineage key: where a canonical record came from.",
+      "properties": {
+        "vendor": {
+          "description": "Source system type, e.g. salesforce_cpq, sap_s4hana",
+          "title": "Vendor",
+          "type": "string"
+        },
+        "instance": {
+          "description": "Source system instance, e.g. na-prod-01",
+          "title": "Instance",
+          "type": "string"
+        },
+        "native_id": {
+          "description": "Primary key in the source system",
+          "title": "Native Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "instance",
+        "native_id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "uecp_entity_id": {
+      "title": "Uecp Entity Id",
+      "type": "string"
+    },
+    "tenant_id": {
+      "title": "Tenant Id",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "tax_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "TaxID / GSTIN / EIN",
+      "title": "Tax Id"
+    },
+    "lei": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Legal Entity Identifier",
+      "title": "Lei"
+    },
+    "functional_currency": {
+      "pattern": "^[A-Z]{3}$",
+      "title": "Functional Currency",
+      "type": "string"
+    },
+    "jurisdiction": {
+      "description": "ISO 3166-2 style, e.g. US-DE, IN-KA",
+      "title": "Jurisdiction",
+      "type": "string"
+    },
+    "parent_entity_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Parent Entity Id"
+    },
+    "source_refs": {
+      "items": {
+        "$ref": "#/$defs/SourceRef"
+      },
+      "title": "Source Refs",
+      "type": "array"
+    }
+  },
+  "required": [
+    "uecp_entity_id",
+    "tenant_id",
+    "name",
+    "functional_currency",
+    "jurisdiction"
+  ],
+  "title": "LegalEntity",
+  "type": "object"
+}

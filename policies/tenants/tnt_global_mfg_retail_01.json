@@ -1,0 +1,37 @@
+{
+  "tenant_id": "tnt_global_mfg_retail_01",
+  "version": 1,
+  "price_increment": "0.05",
+  "policies": [
+    {
+      "policy_id": "POL-FIN-BRAND-APEX-04",
+      "type": "margin_floor",
+      "rule_name": "B2B Direct Minimum Contribution Margin Floor (22%)",
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "scope": {"brand_code": "APEX_PRO", "channel": "B2B_DIRECT"},
+      "params": {"min_margin_pct": 22},
+      "approvers": ["regional_vp_finance@example.com", "slack://C04FINANCE"],
+      "explanation": "APEX_PRO quotes sold B2B direct must keep at least 22% gross margin. Below that, a regional VP of Finance must approve."
+    },
+    {
+      "policy_id": "POL-FIN-CREDIT-01",
+      "type": "credit_ceiling",
+      "rule_name": "Counterparty credit limit ceiling",
+      "severity": "HARD_BLOCK",
+      "scope": {},
+      "params": {"max_utilization_pct": 100},
+      "approvers": [],
+      "explanation": "No quote may push a customer's receivables above their approved credit limit."
+    },
+    {
+      "policy_id": "POL-FIN-DISC-02",
+      "type": "max_discount",
+      "rule_name": "Maximum line discount (B2B direct)",
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "scope": {"channel": "B2B_DIRECT"},
+      "params": {"max_discount_pct": 30},
+      "approvers": ["regional_vp_sales@example.com"],
+      "explanation": "No B2B direct quote line may be discounted more than 30% off list without sales leadership approval."
+    }
+  ]
+}
