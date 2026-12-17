@@ -1,5 +1,7 @@
 # role: "control" (central service) or "edge" (inside the customer network).
 role: control
+# "production" refuses to start with dev sign-in, a missing database or signing key, etc.
+environment: production
 
 image:
   repository: ghcr.io/joelpandian-ux/veridion

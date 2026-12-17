@@ -53,7 +53,7 @@ from uecp.compiler import (
     PostgresDraftStore,
     RecordedExtractor,
 )
-from uecp.config import Settings
+from uecp.config import Settings, production_problems
 from uecp.discovery.runs import (
     InMemoryRunStore,
     PostgresRunStore,
@@ -258,6 +258,10 @@ def create_app(
     edge_http: Any = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
+    if settings.environment == "production" and (problems := production_problems(settings)):
+        raise RuntimeError(
+            "refusing to start with UECP_ENVIRONMENT=production: " + "; ".join(problems)
+        )
     app = FastAPI(title="Veridion UECP edge node", version=__version__)
     app.add_middleware(
         CORSMiddleware,
