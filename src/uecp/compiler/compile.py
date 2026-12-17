@@ -268,7 +268,7 @@ def _boundary_cases(p: Policy) -> list[tuple[str, dict[str, Any], bool]]:
         "max_discount": ("max_line_discount_pct", "max_discount_pct"),
         "transfer_price_markup": ("transfer_markup_pct", "min_markup_pct"),
     }[p.type]
-    t = p.params[param]
+    t = p.num(param)
     lower_violates = p.type in ("margin_floor", "transfer_price_markup")
     return [
         (f"{field_name} = {t} (at the limit)", {field_name: t}, False),

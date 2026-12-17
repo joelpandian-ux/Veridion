@@ -91,6 +91,39 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
   change before you publish, version history, and API client management.
 - **Sign-in and roles**: OIDC for people, OAuth2 client credentials for agents,
   role-based permissions; approvals record who decided.
+- **Customer-hosted edge** (Phase 5, `UECP_ROLE=edge`): the same service
+  inside a customer network. It pulls Ed25519-signed policy bundles (policy set
+  plus Rego) from the control plane over outbound-only mutual TLS 1.3, refuses
+  unsigned, re-signed, older or other-tenant bundles, caches the last good
+  bundle on disk and keeps enforcing for 72 hours offline, then applies the
+  policy set's fail mode. Policies are read-only at the edge. Heartbeats send
+  only the audit chain head hash, Merkle root and decision counts; the control
+  plane anchors them in its own chain and flags rewritten or rolled-back
+  history (console > Edge nodes and archive).
+- **Mutual TLS** (`uecp-serve`, `scripts/make_dev_certs.py`): TLS 1.3 minimum,
+  client certificates required on the control plane listener.
+- **Tokenization keys from the customer's KMS**: AWS KMS, HashiCorp Vault
+  transit or Azure Key Vault unwrap versioned data keys at start-up; tokens
+  carry their key version (`tok_v2_...`) so rotation keeps old tokens matchable.
+- **Sealed audit archive**: the hash chain copied into signed, chained segments
+  in S3 with Object Lock (COMPLIANCE mode, 7-year default retention) or a
+  read-only folder; refuses buckets without Object Lock and live chains that
+  were rewritten after sealing; re-verified offline from the archive alone.
+- **Helm chart** (`deploy/helm/uecp`): control plane or edge, OPA sidecar,
+  non-root read-only containers, egress-only NetworkPolicy and a bundle-cache
+  volume for edges.
+- **Retail pack** (console > Retail, tenant `tnt_omni_apparel_01`): the
+  `commerce.publish_promotion` agent tool is checked for net contribution
+  margin after landed cost, FX and channel commission, and for Minimum
+  Advertised Price agreements; when blocked, UECP proposes the deepest
+  compliant discount (the playbook's 35% flash sale: 11% margin against an 18%
+  floor, two MAP undercuts, proposed cap 22%). Settlement autopilot matches
+  Stripe payouts to GL postings and warehouse return scans, explains each
+  variance (FX rounding, fee rate change, timing cutoff, chargeback, refund
+  without return, unexplained) and, under the `settlement_auto_clear` policy,
+  auto-approves balanced clearing journals for small benign variances and
+  sends the rest to the controller. Read-only Shopify (GraphQL, queries only)
+  and Stripe (restricted keys only) connectors feed it.
 - **Audit vault**: per-tenant SHA-256 hash chain, append-only in Postgres,
   tenant row-level security, chain verification and Merkle root.
 
@@ -211,6 +244,14 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 | POST | `/v1/policies` | Publish a new policy set version |
 | POST | `/v1/policies/versions/{v}/activate` | Roll forward or back to a version |
 | POST | `/v1/integrations/slack/actions` | Slack interactivity endpoint (signed) |
+| GET | `/v1/edge/bundle` | Signed policy bundle for the caller's tenant (edge role) |
+| POST | `/v1/edge/heartbeat` | Edge reports its audit chain head (hashes only) |
+| GET | `/v1/edge/nodes` | Fleet view: last seen, bundle lag, chain anomalies |
+| GET | `/v1/edge/status` | On an edge: its own sync state |
+| POST | `/v1/audit/archive/seal` | Seal unarchived audit entries into WORM storage |
+| GET | `/v1/audit/archive` | Sealed segments, re-verified |
+| POST | `/v1/retail/promotions/simulate` | Promotion what-if (net margin, MAP, compliant cap) |
+| POST | `/v1/retail/settlements/reconcile` | Payouts vs GL; clearing journals and escalations |
 | GET | `/healthz` | Liveness and OPA reachability |
 
 ## Layout
@@ -228,6 +269,8 @@ src/uecp/connectors/   YAML mapping contract, transforms, read-only adapters, ma
 src/uecp/entities/     entity resolution (golden records, crosswalk)
 src/uecp/lineage/      lineage graph from the audit vault
 src/uecp/variance/     price / volume / mix / cost decomposition with attribution
+src/uecp/edge/         policy bundles, edge sync, mTLS helpers
+src/uecp/retail/       promotion simulation and settlement reconciliation
 src/uecp/discovery/    replay of historical records and the Leakage and Exposure Report
 fixtures/connectors/   sample Salesforce quote export, its mapping spec and ERP lookup tables
 fixtures/sops/         gold SOP suite for the compiler (expected rules)
@@ -237,7 +280,7 @@ fixtures/reference/    per-tenant standard costs and plant inventory (until conn
 schemas/cdm/           generated JSON Schemas (do not edit by hand)
 migrations/            SQL migrations (audit vault, approvals, policy sets)
 console/               Next.js web console
-deploy/                docker compose for local dev
+deploy/                docker compose for local dev; deploy/helm/uecp Helm chart
 docs/adr/              architecture decision records
 ```
 
@@ -313,6 +356,24 @@ CRMs rarely hold landed cost or receivables, so specs fill those from ERP
 lookup tables (`UECP_LOOKUP_DIR/<NAME>.json`, or inline `lookups` in the
 request). Fields listed in `privacy_guardrails.tokenize_fields` are replaced by
 a keyed HMAC token (`UECP_TOKENIZATION_KEY`) before mapping.
+
+## Edge deployment
+
+1. On the control plane, create an API client with the `edge` role
+   (console > API clients) and note the policy signer's public key
+   (`GET /v1/policies/signing-key`).
+2. Issue certificates from your PKI (cert-manager, Vault PKI, AWS Private CA):
+   a server certificate for the control plane and a client certificate per
+   edge. For a local trial: `uv run python scripts/make_dev_certs.py certs/`.
+3. Install: `helm install plant-01 deploy/helm/uecp -f values-edge.yaml`
+   (see `values-edge.example.yaml`). The edge needs only outbound 443 to the
+   control plane.
+
+Tokenization: set `UECP_TOKENIZATION_KMS_URI` (`aws-kms://<key arn>`,
+`vault-transit://<host>/<mount>/<key>`, `azure-kv://<vault>/<key>/<version>`)
+and `UECP_TOKENIZATION_WRAPPED_KEYS=v1:<base64>,v2:<base64>`; the last version
+is current. Archive: `UECP_ARCHIVE_URI=s3://bucket/prefix` on a bucket created
+with Object Lock enabled.
 
 ## Performance
 

@@ -40,6 +40,7 @@ log = logging.getLogger(__name__)
 TOOLS = {
     "crm_commit_quote": "crm.commit_quote",
     "erp_create_intercompany_sto": "sap_s4hana.create_intercompany_sto",
+    "commerce_publish_promotion": "commerce.publish_promotion",
 }
 ALLOWED = {"ALLOW_COMMIT", "ALLOW_WITH_REDACTION"}
 EXECUTION_MODES = ("SHADOW_L1", "DRAFT_L2", "AUTONOMOUS_L3")
@@ -246,6 +247,35 @@ def build_server(tools: GatewayTools) -> MCPServer[Any]:
                 "uecp_sku_id": uecp_sku_id,
                 "quantity": quantity,
                 "transfer_price_usd": transfer_price_usd,
+            },
+        )
+
+    @server.tool(
+        name="commerce_publish_promotion",
+        description=(
+            "Publish a percent-off promotion on a sales channel (Shopify price rule, "
+            "marketplace deal, POS). UECP checks net margin after landed cost, FX and channel "
+            "commission, and Minimum Advertised Price agreements; when it blocks, it proposes "
+            "the deepest compliant discount."
+        ),
+    )
+    def commerce_publish_promotion(
+        promo_id: str,
+        brand_code: str,
+        channel: str,
+        discount_pct: float,
+        sku_ids: list[str],
+        title: str = "",
+    ) -> dict[str, Any]:
+        return tools.call(
+            "commerce_publish_promotion",
+            {
+                "promo_id": promo_id,
+                "title": title,
+                "brand_code": brand_code,
+                "channel": channel,
+                "discount_pct": discount_pct,
+                "sku_ids": sku_ids,
             },
         )
 

@@ -1,0 +1,146 @@
+{{- $edge := eq .Values.role "edge" -}}
+{{- if not (has .Values.role (list "control" "edge")) }}
+{{- fail "role must be control or edge" }}
+{{- end }}
+{{- if $edge }}
+{{- $_ := required "edge.tenantId is required for an edge" .Values.edge.tenantId }}
+{{- $_ := required "edge.controlPlaneUrl is required for an edge" .Values.edge.controlPlaneUrl }}
+{{- $_ := required "edge.clientId is required for an edge" .Values.edge.clientId }}
+{{- $_ := required "edge.controlPlanePublicKey is required for an edge" .Values.edge.controlPlanePublicKey }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "uecp.fullname" . }}
+  labels: {{- include "uecp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ if $edge }}1{{ else }}{{ .Values.replicaCount }}{{ end }}
+  {{- if $edge }}
+  strategy:
+    type: Recreate   # the bundle cache volume is ReadWriteOnce
+  {{- end }}
+  selector:
+    matchLabels: {{- include "uecp.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "uecp.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "uecp.serviceAccount" . }}
+      securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- if not $edge }}
+      initContainers:
+        # OPA runs the Rego shipped in the image. (Edges get Rego from signed bundles.)
+        - name: policies
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          command: ["cp", "-r", "/app/policies/uecp/.", "/policies/"]
+          volumeMounts:
+            - { name: policies, mountPath: /policies }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+      {{- end }}
+      containers:
+        - name: uecp
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          ports:
+            - { name: api, containerPort: 8443 }
+          env:
+            - { name: UECP_ROLE, value: {{ .Values.role | quote }} }
+            - { name: UECP_OPA_URL, value: "http://127.0.0.1:8181" }
+            # One worker on an edge: a single sync loop and audit writer.
+            - { name: WEB_CONCURRENCY, value: {{ if $edge }}"1"{{ else }}{{ .Values.workers | quote }}{{ end }} }
+            {{- include "uecp.secretEnv" (dict "env" "UECP_AUTH_SECRET" "secret" .Values.secrets.name "key" "auth-secret") | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "UECP_DATABASE_URL" "secret" .Values.secrets.name "key" "database-url" "optional" true) | nindent 12 }}
+            {{- if .Values.tls.enabled }}
+            - { name: UECP_TLS_CERT, value: /tls/tls.crt }
+            - { name: UECP_TLS_KEY, value: /tls/tls.key }
+            - { name: UECP_TLS_CA, value: /tls/ca.crt }
+            {{- end }}
+            {{- if $edge }}
+            - { name: UECP_TLS_LISTEN, value: "false" }
+            - { name: UECP_EDGE_TENANT_ID, value: {{ .Values.edge.tenantId | quote }} }
+            - { name: UECP_EDGE_ID, value: {{ .Values.edge.edgeId | default .Release.Name | quote }} }
+            - { name: UECP_CONTROL_PLANE_URL, value: {{ .Values.edge.controlPlaneUrl | quote }} }
+            - { name: UECP_EDGE_CLIENT_ID, value: {{ .Values.edge.clientId | quote }} }
+            - { name: UECP_CONTROL_PLANE_PUBLIC_KEY, value: {{ .Values.edge.controlPlanePublicKey | quote }} }
+            - { name: UECP_EDGE_CACHE_DIR, value: /var/lib/uecp }
+            - { name: UECP_EDGE_SYNC_SECONDS, value: {{ .Values.edge.syncSeconds | quote }} }
+            {{- include "uecp.secretEnv" (dict "env" "UECP_EDGE_CLIENT_SECRET" "secret" .Values.secrets.name "key" "edge-client-secret") | nindent 12 }}
+            {{- else }}
+            - { name: UECP_TLS_REQUIRE_CLIENT_CERT, value: {{ .Values.tls.requireClientCert | quote }} }
+            - { name: UECP_CORS_ORIGINS, value: {{ .Values.control.corsOrigins | quote }} }
+            {{- with .Values.control.oidcIssuers }}
+            - { name: UECP_OIDC_ISSUERS, value: {{ . | quote }} }
+            {{- end }}
+            {{- include "uecp.secretEnv" (dict "env" "UECP_POLICY_SIGNING_KEY" "secret" .Values.secrets.name "key" "policy-signing-key") | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "UECP_SLACK_BOT_TOKEN" "secret" .Values.secrets.name "key" "slack-bot-token" "optional" true) | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "UECP_SLACK_SIGNING_SECRET" "secret" .Values.secrets.name "key" "slack-signing-secret" "optional" true) | nindent 12 }}
+            {{- with .Values.archive.uri }}
+            - { name: UECP_ARCHIVE_URI, value: {{ . | quote }} }
+            - { name: UECP_ARCHIVE_LOCK_MODE, value: {{ $.Values.archive.lockMode | quote }} }
+            - { name: UECP_ARCHIVE_RETENTION_DAYS, value: {{ $.Values.archive.retentionDays | quote }} }
+            - { name: UECP_ARCHIVE_SECONDS, value: {{ $.Values.archive.sealEverySeconds | quote }} }
+            - { name: UECP_ARCHIVE_TENANTS, value: {{ join "," $.Values.archive.tenants | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- with .Values.tokenization.kmsUri }}
+            - { name: UECP_TOKENIZATION_KMS_URI, value: {{ . | quote }} }
+            - { name: UECP_TOKENIZATION_WRAPPED_KEYS, value: {{ $.Values.tokenization.wrappedKeys | quote }} }
+            {{- end }}
+            {{- range $k, $v := .Values.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          # TCP probes: kubelet cannot present a client certificate to the mTLS listener.
+          readinessProbe:
+            tcpSocket: { port: api }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: api }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            {{- if .Values.tls.enabled }}
+            - { name: tls, mountPath: /tls, readOnly: true }
+            {{- end }}
+            {{- if $edge }}
+            - { name: bundle-cache, mountPath: /var/lib/uecp }
+            {{- end }}
+        - name: opa
+          image: {{ .Values.opa.image }}
+          args:
+            - run
+            - --server
+            - --addr=127.0.0.1:8181
+            - --disable-telemetry
+            {{- if not $edge }}
+            - /policies
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources: {{- toYaml .Values.opa.resources | nindent 12 }}
+          {{- if not $edge }}
+          volumeMounts:
+            - { name: policies, mountPath: /policies, readOnly: true }
+          {{- end }}
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        {{- if .Values.tls.enabled }}
+        - name: tls
+          secret: { secretName: {{ .Values.tls.secretName }} }
+        {{- end }}
+        {{- if $edge }}
+        - name: bundle-cache
+          persistentVolumeClaim: { claimName: {{ include "uecp.fullname" . }}-bundle-cache }
+        {{- else }}
+        - { name: policies, emptyDir: {} }
+        {{- end }}

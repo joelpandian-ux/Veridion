@@ -32,6 +32,22 @@ class Settings:
     # Discovery: hosts live connectors may reach, and server-side lookup tables.
     connector_host_suffixes: tuple[str, ...] = ("salesforce.com", "force.com", "odoo.com")
     lookup_dir: Path | None = None
+    # Deployment role: "standalone" (all in one), "control" (central SaaS) or
+    # "edge" (inside the customer network, policies only from signed bundles).
+    role: str = "standalone"
+    edge_tenant_id: str | None = None
+    edge_id: str | None = None
+    control_plane_url: str | None = None
+    edge_client_id: str | None = None
+    edge_client_secret: str | None = None
+    control_plane_public_key: str | None = None  # pinned Ed25519 PEM
+    edge_cache_dir: Path = Path("/var/lib/uecp")
+    edge_sync_seconds: float = 60.0
+    # Sealed audit archive: s3://bucket/prefix (Object Lock) or file:///path.
+    archive_uri: str | None = None
+    archive_retention_days: int = 2555
+    archive_seconds: float = 0.0  # >0: seal archive_tenants on this interval
+    archive_tenants: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -62,6 +78,23 @@ class Settings:
                     "UECP_CONNECTOR_HOST_SUFFIXES", "salesforce.com,force.com,odoo.com"
                 ).split(",")
                 if h.strip()
+            ),
+            role=os.environ.get("UECP_ROLE", "standalone"),
+            edge_tenant_id=os.environ.get("UECP_EDGE_TENANT_ID") or None,
+            edge_id=os.environ.get("UECP_EDGE_ID") or None,
+            control_plane_url=os.environ.get("UECP_CONTROL_PLANE_URL") or None,
+            edge_client_id=os.environ.get("UECP_EDGE_CLIENT_ID") or None,
+            edge_client_secret=os.environ.get("UECP_EDGE_CLIENT_SECRET") or None,
+            control_plane_public_key=os.environ.get("UECP_CONTROL_PLANE_PUBLIC_KEY") or None,
+            edge_cache_dir=Path(os.environ.get("UECP_EDGE_CACHE_DIR", "/var/lib/uecp")),
+            edge_sync_seconds=float(os.environ.get("UECP_EDGE_SYNC_SECONDS", "60")),
+            archive_uri=os.environ.get("UECP_ARCHIVE_URI") or None,
+            archive_retention_days=int(os.environ.get("UECP_ARCHIVE_RETENTION_DAYS", "2555")),
+            archive_seconds=float(os.environ.get("UECP_ARCHIVE_SECONDS", "0")),
+            archive_tenants=tuple(
+                t.strip()
+                for t in os.environ.get("UECP_ARCHIVE_TENANTS", "").split(",")
+                if t.strip()
             ),
             lookup_dir=Path(os.environ["UECP_LOOKUP_DIR"])
             if os.environ.get("UECP_LOOKUP_DIR")

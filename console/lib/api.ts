@@ -374,8 +374,92 @@ async function requestText(path: string): Promise<string> {
   return res.text();
 }
 
+export interface EdgeNode {
+  edge_id: string;
+  last_seen: string;
+  online: boolean;
+  bundle_version: number | null;
+  bundle_behind: number | null;
+  bundle_expires_at: string | null;
+  chain_head_seq: number;
+  chain_head_hash: string | null;
+  decisions: Record<string, number>;
+  anomalies: string[];
+}
+
+export interface ArchiveReport {
+  segments: { key: string; first_seq: number; last_seq: number; entries: number; sealed_at: string; retain_until: string }[];
+  sealed_through_seq: number;
+  chain_head_seq: number;
+  unsealed: number;
+  intact: boolean;
+  problems: string[];
+  sink: { kind: string; worm: string; bucket?: string; root?: string };
+}
+
+export interface PromoItem {
+  uecp_sku_id: string;
+  list_price: number;
+  promo_price: number;
+  currency: string;
+  landed_cost_usd: number;
+  net_margin_pct: number;
+  map_price?: number;
+}
+
+export interface PromoSimulation {
+  channel_take_rate_pct: number;
+  items: PromoItem[];
+  min_net_margin_pct: number;
+  worst_sku: string;
+  map_undercut_count: number;
+  max_discount_for_margin_pct: number | null;
+  max_discount_for_map_pct: number | null;
+  suggested_max_discount_pct: number | null;
+}
+
+export interface SettlementVariance {
+  payout_id: string;
+  component: string;
+  cause: string;
+  variance: number;
+  variance_usd: number;
+  currency: string;
+  detail: string;
+  resolution: "auto_cleared" | "escalated";
+  journal?: { status: string; lines: { account: string; debit: number; credit: number }[] };
+  remediation_workflow?: { approval_ticket_id: string; routed_to: string[] };
+}
+
+export interface SettlementRun {
+  summary: {
+    payouts: number;
+    tied_out: number;
+    variances: number;
+    auto_cleared: number;
+    escalated: number;
+    auto_cleared_pct: number;
+    auto_cleared_usd: number;
+    escalated_usd: number;
+  };
+  variances: SettlementVariance[];
+}
+
 export const api = {
   me: () => request<Me>("/v1/me"),
+  edgeNodes: () => request<{ current_bundle_version: number | null; nodes: EdgeNode[] }>("/v1/edge/nodes"),
+  archive: () => request<ArchiveReport>("/v1/audit/archive"),
+  sealArchive: () => request<{ sealed: unknown[] }>("/v1/audit/archive/seal", { method: "POST" }),
+  simulatePromo: (body: { brand_code: string; channel: string; discount_pct: number; sku_ids: string[] }) =>
+    request<PromoSimulation>("/v1/retail/promotions/simulate", {
+      method: "POST",
+      body: JSON.stringify({ promo_id: "what-if", ...body }),
+    }),
+  reconcileSample: () =>
+    request<SettlementRun>("/v1/retail/settlements/reconcile", {
+      method: "POST",
+      body: JSON.stringify({ sample: true }),
+    }),
   devLogin: (email: string, tenant_id: string, roles: string[]) =>
     request<{ access_token: string }>("/v1/dev/login", {
       method: "POST",

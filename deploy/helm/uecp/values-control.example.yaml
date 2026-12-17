@@ -1,0 +1,9 @@
+# helm install uecp deploy/helm/uecp -f deploy/helm/uecp/values-control.example.yaml
+role: control
+replicaCount: 3
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/uecp-control-plane
+archive:
+  uri: s3://acme-uecp-audit/prod
+  tenants: [tnt_global_mfg_retail_01]

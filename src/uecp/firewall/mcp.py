@@ -30,6 +30,7 @@ from uecp.firewall.service import Autonomy, Decision, FirewallService, apply_aut
 from uecp.ids import prefixed
 from uecp.policy import PolicySet
 from uecp.reference import ReferenceDataError, ReferenceStore
+from uecp.retail.promo import PromotionArgs, simulate_promotion
 
 IDEMPOTENCY_NS = uuid.UUID("6f1c2d0e-8a51-4c1e-9b0e-2f6a7d3c9e10")
 CENT = Decimal("0.01")
@@ -105,6 +106,8 @@ class McpGateway:
             result = self._commit_quote(tenant_id, req, idem, policy_set)
         elif req.target_tool == "sap_s4hana.create_intercompany_sto":
             result = self._create_sto(tenant_id, req, idem, policy_set)
+        elif req.target_tool == "commerce.publish_promotion":
+            result = self._publish_promotion(tenant_id, req, idem, policy_set)
         else:
             result = self._refuse(
                 tenant_id, req, idem, f"tool {req.target_tool!r} has no interception handler yet"
@@ -309,6 +312,134 @@ class McpGateway:
                 {
                     "tool": "sap_s4hana.cancel_intercompany_sto",
                     "arguments": {"idempotency_key": idem},
+                },
+            )
+        return response
+
+    # ---------------------------------------------------- retail promotion
+    def _publish_promotion(
+        self, tenant_id: str, req: ToolInterceptRequest, idem: str, policy_set: PolicySet
+    ) -> dict[str, Any]:
+        """Retail playbook step 1: net margin and MAP check before a promo goes live."""
+        started = time.perf_counter()
+        try:
+            # tenant_id is optional in the arguments: the caller's tenant is implied.
+            args = PromotionArgs.model_validate({"tenant_id": tenant_id, **req.tool_arguments})
+        except ValidationError as exc:
+            raise ToolArgumentsError(str(exc)) from exc
+        if args.tenant_id != tenant_id:
+            raise ToolArgumentsError("tool_arguments.tenant_id does not match the caller's tenant")
+        context = {
+            "brand_code": args.brand_code,
+            "channel": args.channel,
+            "actor_type": "AI_AGENT",
+        }
+        floors = [
+            Decimal(str(p.params["min_net_margin_pct"]))
+            for p in policy_set.policies
+            if p.type == "promo_margin_floor"
+            and p.object == "PromotionPublish"
+            and all(context.get(k) == v for k, v in p.scope.items())
+        ]
+        floor = max(floors) if floors else None
+        try:
+            simulation = simulate_promotion(args, self.ref, floor)
+        except ReferenceDataError as exc:
+            return self._refuse(tenant_id, req, idem, str(exc))
+        evaluation_id = prefixed("eval")
+        outcome, opa_input = self.fw.run_policies(
+            policy_set, "PromotionPublish", context, simulation
+        )
+        cfg = policy_set.tools[req.target_tool]
+        level = effective_autonomy(
+            req.execution_mode.level, Autonomy(cfg.max_level), Decimal(0), None
+        )
+        decision = apply_autonomy(outcome.decision, level)
+        cap = simulation["suggested_max_discount_pct"]
+        proposed = None
+        if outcome.violations and cap:
+            proposed = {
+                "discount_pct": cap,
+                "reason": (
+                    f"Deepest discount that keeps every SKU at or above "
+                    f"{floor}% net margin and at or above MAP"
+                    if floor is not None
+                    else "Deepest discount that keeps every SKU at or above MAP"
+                ),
+            }
+        response: dict[str, Any] = {
+            "evaluation_id": evaluation_id,
+            "decision": decision.value,
+            "autonomy_level": level.value,
+            "deterministic_simulation": {
+                **simulation,
+                "policy_floor_margin_pct": (float(floor) if floor is not None else None),
+            },
+            "policy_checks_passed": [p for p in outcome.evaluated if p not in outcome.violated_ids],
+            "violated_policies": self.fw.violations_out(outcome),
+            "adjusted_arguments": None,
+            "proposed_arguments": proposed,
+            "idempotency_key": idem,
+            "rollback_compensation_token": None,
+            "remediation_workflow": None,
+        }
+        if level != Autonomy.L3:
+            response["policy_decision"] = outcome.decision.value
+        if outcome.engine_error:
+            response["engine_error"] = outcome.engine_error
+        if decision == Decision.QUARANTINE_APPROVAL_REQUIRED:
+            summary = {
+                "title": f"Promotion {args.promo_id}: {args.discount_pct}% off "
+                f"{len(args.sku_ids)} {args.brand_code} SKU(s) on {args.channel}",
+                "actor": req.agent_identity,
+                "facts": {
+                    "Lowest net margin": f"{simulation['min_net_margin_pct']}% "
+                    f"({simulation['worst_sku']})",
+                    "MAP undercuts": str(simulation["map_undercut_count"]),
+                    "Compliant cap": f"{cap}%" if cap is not None else "n/a",
+                },
+                "violations": outcome.violations,
+            }
+            response["remediation_workflow"] = self.fw.open_ticket(
+                policy_set,
+                tenant_id,
+                evaluation_id,
+                outcome.violated_ids,
+                cfg.l2_approvers,
+                summary,
+            )
+        elif decision == Decision.HARD_BLOCK:
+            response["remediation_workflow"] = {
+                "approval_ticket_id": None,
+                "routed_to": [],
+                "instructions": (
+                    f"Hard block: republish at {cap}% or less."
+                    if cap is not None
+                    else "Hard block: change the promotion; overrides are not allowed."
+                ),
+            }
+        response["latency_ms"] = round((time.perf_counter() - started) * 1000)
+        entry = self.fw.vault.append(
+            tenant_id,
+            "mcp.tool_intercept",
+            evaluation_id,
+            {
+                "request": req.model_dump(mode="json"),
+                "policy_set_version": policy_set.version,
+                "rego_ref": self.fw.policies.rego_ref,
+                "opa_input": opa_input,
+                "response": response,
+            },
+        )
+        response["audit_vault_entry_hash"] = "0x" + entry.entry_hash
+        if decision == Decision.ALLOW_COMMIT:
+            response["rollback_compensation_token"] = self._rollback(
+                tenant_id,
+                evaluation_id,
+                {
+                    "tool": "commerce.unpublish_promotion",
+                    "arguments": {"promo_id": args.promo_id, "channel": args.channel},
+                    "idempotency_key": idem,
                 },
             )
         return response

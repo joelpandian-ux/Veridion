@@ -19,6 +19,7 @@ dependencies = [
 
 [project.scripts]
 uecp-mcp = "uecp.agent_gateway.server:main"
+uecp-serve = "uecp.serve:main"
 
 [dependency-groups]
 dev = [

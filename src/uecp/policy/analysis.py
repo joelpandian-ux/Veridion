@@ -13,6 +13,8 @@ STRICTNESS: dict[str, tuple[str, bool]] = {
     "credit_ceiling": ("max_utilization_pct", False),
     "max_discount": ("max_discount_pct", False),
     "transfer_price_markup": ("min_markup_pct", True),
+    "promo_margin_floor": ("min_net_margin_pct", True),
+    "settlement_auto_clear": ("max_auto_clear_usd", False),
 }
 
 
@@ -58,9 +60,9 @@ def find_conflicts(ps: PolicySet) -> list[dict[str, Any]]:
             for parent, child in ((a, b), (b, a)):
                 if not _broader(parent, child):
                     continue
-                pv, cv = parent.params.get(param), child.params.get(param)
-                if pv is None or cv is None:
+                if param not in parent.params or param not in child.params:
                     continue
+                pv, cv = parent.num(param), child.num(param)
                 looser = cv < pv if higher_is_stricter else cv > pv
                 if looser:
                     out.append(

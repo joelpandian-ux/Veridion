@@ -15,9 +15,12 @@ from urllib.parse import parse_qs
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 from uecp import __version__
+from uecp.api.archive_routes import build_archiver, start_sealing
+from uecp.api.archive_routes import router as archive_router
 from uecp.api.auth import (
     Agent,
     Authenticator,
@@ -30,6 +33,8 @@ from uecp.api.auth import (
 )
 from uecp.api.compiler_routes import router as compiler_router
 from uecp.api.discovery_routes import router as discovery_router
+from uecp.api.edge_routes import router as edge_router
+from uecp.api.retail_routes import router as retail_router
 from uecp.api.summaries import summarize
 from uecp.api.trace_routes import router as trace_router
 from uecp.audit import AuditVault, InMemoryAuditVault, merkle_root
@@ -53,6 +58,8 @@ from uecp.discovery.runs import (
     PostgresRunStore,
     RunRepository,
 )
+from uecp.edge import BundlePolicyStore, EdgeSync, GuardedOpa
+from uecp.edge.tls import edge_http_client
 from uecp.entities.store import InMemoryResolutionStore, PostgresResolutionStore
 from uecp.firewall import (
     ApprovalRepository,
@@ -199,11 +206,53 @@ def build_notifier(settings: Settings) -> TicketNotifier | None:
     return None
 
 
+def build_edge(
+    settings: Settings, vault: AuditVault, opa: OpaClient, http: Any = None
+) -> tuple[EdgeSync, BundlePolicyStore, OpaClient]:
+    """An edge node: policies only from verified bundles, synced outbound."""
+    missing = [
+        n
+        for n, v in (
+            ("UECP_EDGE_TENANT_ID", settings.edge_tenant_id),
+            ("UECP_CONTROL_PLANE_URL", settings.control_plane_url),
+            ("UECP_EDGE_CLIENT_ID", settings.edge_client_id),
+            ("UECP_EDGE_CLIENT_SECRET", settings.edge_client_secret),
+            ("UECP_CONTROL_PLANE_PUBLIC_KEY", settings.control_plane_public_key),
+        )
+        if not v
+    ]
+    if missing:
+        raise RuntimeError(f"edge role needs {', '.join(missing)}")
+    assert settings.edge_tenant_id and settings.control_plane_url
+    assert settings.edge_client_id and settings.edge_client_secret
+    assert settings.control_plane_public_key
+    store = BundlePolicyStore(settings.edge_tenant_id)
+    sync = EdgeSync(
+        control_url=settings.control_plane_url,
+        tenant_id=settings.edge_tenant_id,
+        edge_id=settings.edge_id or f"edge-{settings.edge_tenant_id}",
+        client_id=settings.edge_client_id,
+        client_secret=settings.edge_client_secret,
+        public_key_pem=settings.control_plane_public_key,
+        cache_dir=settings.edge_cache_dir,
+        store=store,
+        vault=vault,
+        opa_url=settings.opa_url,
+        http=http or edge_http_client(settings),
+    )
+    if not sync.load_cached():
+        log.warning("no cached policy bundle yet: writes follow the fail mode until first sync")
+    if settings.edge_sync_seconds > 0:
+        sync.start(settings.edge_sync_seconds)
+    return sync, store, GuardedOpa(opa, store)
+
+
 def create_app(
     settings: Settings | None = None,
     vault: AuditVault | None = None,
     notifier: TicketNotifier | None = None,
     extractor: Extractor | None = None,
+    edge_http: Any = None,
 ) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="Veridion UECP edge node", version=__version__)
@@ -218,6 +267,12 @@ def create_app(
     auth = build_authenticator(settings)
     app.state.auth = auth
     audit = vault or default_vault
+    app.state.role = settings.role
+    app.state.rego_dir = settings.policy_dir / "uecp"
+    edge_sync: EdgeSync | None = None
+    if settings.role == "edge":
+        edge_sync, policies, opa = build_edge(settings, audit, opa, edge_http)
+    app.state.edge_sync = edge_sync
     firewall = FirewallService(
         policies, opa, audit, approvals, notifier or build_notifier(settings)
     )
@@ -240,6 +295,16 @@ def create_app(
         else InMemoryResolutionStore()
     )
     app.include_router(trace_router)
+    app.include_router(edge_router)
+    app.state.archiver = build_archiver(settings, audit, app.state.signer)
+    if app.state.archiver and settings.archive_seconds > 0 and settings.archive_tenants:
+        start_sealing(app.state.archiver, settings.archive_tenants, settings.archive_seconds)
+    app.include_router(archive_router)
+    app.include_router(retail_router)
+
+    @app.exception_handler(PermissionError)
+    def _read_only(request: Request, exc: PermissionError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=403)
 
     @app.get("/healthz")
     def healthz() -> dict[str, Any]:

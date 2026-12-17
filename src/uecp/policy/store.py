@@ -27,8 +27,12 @@ PolicyType = Literal[
     "max_discount",
     "transfer_price_markup",
     "safety_stock_floor",
+    # Retail pack
+    "promo_margin_floor",
+    "map_floor",
+    "settlement_auto_clear",
 ]
-ObjectType = Literal["CommercialQuote", "StockTransfer"]
+ObjectType = Literal["CommercialQuote", "StockTransfer", "PromotionPublish", "SettlementVariance"]
 AutonomyLevel = Literal["L1", "L2", "L3"]
 
 
@@ -41,7 +45,9 @@ class Policy(BaseModel):
     rule_name: str
     severity: Severity
     scope: dict[str, str] = Field(default_factory=dict)
-    params: dict[str, float]
+    # Thresholds are numbers; a few rule types also take a list of codes
+    # (e.g. settlement_auto_clear.auto_clear_causes).
+    params: dict[str, float | list[str]]
     approvers: list[str] = Field(default_factory=list)
     explanation: str = ""
     # Inclusive dates (UTC). Outside them the policy is kept but not enforced.
@@ -49,6 +55,13 @@ class Policy(BaseModel):
     effective_to: date | None = None
     # Where the rule came from when the policy compiler produced it.
     source: dict[str, str] | None = None
+
+    def num(self, key: str) -> float:
+        """A numeric parameter (raises if the parameter is a list)."""
+        v = self.params[key]
+        if isinstance(v, list):
+            raise TypeError(f"{self.policy_id}.params.{key} is not a number")
+        return float(v)
 
     def in_effect(self, on: date) -> bool:
         if self.effective_from and on < self.effective_from:
