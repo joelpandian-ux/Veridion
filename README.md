@@ -4,9 +4,13 @@ A cross-system policy and variance autopilot: an AI governance layer above ERP,
 CRM and finance tools that catches drift between what a company says its rules
 are, what its data shows, and what its people and AI agents actually execute.
 
-The product spec is the **Unified Enterprise Control Plane (UECP)**. This repo
-is being built in phases (see the roadmap); the current focus is the first
-end-to-end slice, the **Quote-to-Margin Firewall**.
+The product spec is the **Unified Enterprise Control Plane (UECP)**. Release
+0.1.0 covers all seven roadmap phases: the Quote-to-Margin Firewall, the AI
+agent gateway, the policy compiler, shadow-mode discovery, lineage and
+variance, the customer-hosted edge, and the Retail, Manufacturing and
+Healthcare packs. See [CHANGELOG.md](CHANGELOG.md) for what is in the release
+and what has not been tested against live systems, and
+[docs/deploy.md](docs/deploy.md) to install it.
 
 ## What works today
 
@@ -187,7 +191,7 @@ Requirements: [uv](https://docs.astral.sh/uv/) and the
 
 ```sh
 uv sync
-opa test policies/ -v
+opa test policies/uecp -v
 uv run pytest -q            # API tests start OPA automatically
 
 # Run the edge API locally (in-memory stores, dev sign-in on)

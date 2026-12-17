@@ -50,12 +50,15 @@ class Settings:
     archive_tenants: tuple[str, ...] = ()
     # Data residency: this node serves only tenants whose policy set names this region.
     region: str | None = None
+    # "production" refuses to start with development defaults (see production_problems).
+    environment: str = "development"
 
     @classmethod
     def from_env(cls) -> Settings:
         return cls(
             opa_url=os.environ.get("UECP_OPA_URL", "http://localhost:8181"),
             region=os.environ.get("UECP_REGION") or None,
+            environment=os.environ.get("UECP_ENVIRONMENT", "development").lower(),
             database_url=os.environ.get("UECP_DATABASE_URL") or None,
             policy_dir=Path(os.environ.get("UECP_POLICY_DIR", REPO_ROOT / "policies")),
             reference_dir=Path(
@@ -108,3 +111,19 @@ class Settings:
                 if o.strip()
             ),
         )
+
+
+def production_problems(s: Settings) -> list[str]:
+    """Development defaults that must not reach production (UECP_ENVIRONMENT=production)."""
+    problems = []
+    if s.dev_login:
+        problems.append("UECP_DEV_LOGIN is on: anyone could sign in as anyone")
+    if not s.auth_secret or len(s.auth_secret) < 32:
+        problems.append("UECP_AUTH_SECRET is missing or shorter than 32 characters")
+    if s.role != "edge" and not s.database_url:
+        problems.append("UECP_DATABASE_URL is not set: approvals and audit would be in memory")
+    if s.role != "edge" and not s.policy_signing_key:
+        problems.append("UECP_POLICY_SIGNING_KEY is not set: policy signatures use a throwaway key")
+    if any("localhost" in o for o in s.cors_origins):
+        problems.append("UECP_CORS_ORIGINS still allows localhost")
+    return problems

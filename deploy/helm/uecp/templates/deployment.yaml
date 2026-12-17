@@ -52,6 +52,7 @@ spec:
             - { name: api, containerPort: 8443 }
           env:
             - { name: UECP_ROLE, value: {{ .Values.role | quote }} }
+            - { name: UECP_ENVIRONMENT, value: {{ .Values.environment | default "production" | quote }} }
             - { name: UECP_OPA_URL, value: "http://127.0.0.1:8181" }
             # One worker on an edge: a single sync loop and audit writer.
             - { name: WEB_CONCURRENCY, value: {{ if $edge }}"1"{{ else }}{{ .Values.workers | quote }}{{ end }} }

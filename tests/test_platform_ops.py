@@ -5,12 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import pytest
 from conftest import TENANT, TEST_SECRET, bearer
 from fastapi.testclient import TestClient
 
 from uecp.api.app import create_app
 from uecp.audit import InMemoryAuditVault
-from uecp.config import Settings
+from uecp.config import Settings, production_problems
 from uecp.policy import FilePolicyStore, ResidencyError, ResidencyGuard
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,3 +111,37 @@ def test_audit_event_feed_pages_with_a_cursor(opa_url: str, spec_quote: dict[str
         "/v1/audit/events", params={"after_seq": rest["next_after_seq"]}, headers=ADMIN
     ).json()
     assert tail["events"] == [] and tail["next_after_seq"] == rest["next_after_seq"]
+
+
+# ---------------------------------------------------------- production guard
+def test_production_refuses_dev_defaults(opa_url: str) -> None:
+    bad = Settings(
+        opa_url=opa_url,
+        database_url=None,
+        policy_dir=ROOT / "policies",
+        auth_secret="short",
+        dev_login=True,
+        environment="production",
+    )
+    assert len(production_problems(bad)) == 5
+    with pytest.raises(RuntimeError, match="UECP_DEV_LOGIN"):
+        create_app(bad, vault=InMemoryAuditVault())
+    good = Settings(
+        opa_url=opa_url,
+        database_url="postgresql://x@db/uecp",
+        policy_dir=ROOT / "policies",
+        auth_secret=TEST_SECRET,
+        policy_signing_key="pem",
+        cors_origins=("https://console.example.com",),
+        environment="production",
+    )
+    assert production_problems(good) == []
+    edge = Settings(
+        opa_url=opa_url,
+        database_url=None,
+        policy_dir=ROOT / "policies",
+        auth_secret=TEST_SECRET,
+        cors_origins=("https://console.example.com",),
+        role="edge",
+    )
+    assert production_problems(edge) == []
