@@ -41,6 +41,10 @@ TOOLS = {
     "crm_commit_quote": "crm.commit_quote",
     "erp_create_intercompany_sto": "sap_s4hana.create_intercompany_sto",
     "commerce_publish_promotion": "commerce.publish_promotion",
+    "plm_release_eco": "plm.release_eco",
+    "erp_create_purchase_order": "erp.create_purchase_order",
+    "erp_transfer_stock": "erp.transfer_stock",
+    "crm_sync_patient_record": "crm.sync_patient_record",
 }
 ALLOWED = {"ALLOW_COMMIT", "ALLOW_WITH_REDACTION"}
 EXECUTION_MODES = ("SHADOW_L1", "DRAFT_L2", "AUTONOMOUS_L3")
@@ -278,6 +282,87 @@ def build_server(tools: GatewayTools) -> MCPServer[Any]:
                 "sku_ids": sku_ids,
             },
         )
+
+    @server.tool(
+        name="plm_release_eco",
+        description=(
+            "Release an Engineering Change Order that swaps one BOM component for another. "
+            "UECP checks stock of the old component and open POs at every plant; when the "
+            "cutover would strand stock it proposes per-plant effective dates."
+        ),
+    )
+    def plm_release_eco(
+        eco_number: str,
+        parent_sku_id: str,
+        old_component: str,
+        new_component: str,
+        effective_date: str,
+        plants: list[str],
+    ) -> dict[str, Any]:
+        return tools.call(
+            "plm_release_eco",
+            {
+                "eco_number": eco_number,
+                "parent_sku_id": parent_sku_id,
+                "old_component": old_component,
+                "new_component": new_component,
+                "effective_date": effective_date,
+                "plants": plants,
+            },
+        )
+
+    @server.tool(
+        name="erp_create_purchase_order",
+        description=(
+            "Create a purchase order for medical or clinical supplies. UECP blocks lots under "
+            "recall and vendors whose licenses or certificates have expired."
+        ),
+    )
+    def erp_create_purchase_order(
+        order_ref: str, facility: str, vendor_id: str, lines: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return tools.call(
+            "erp_create_purchase_order",
+            {"order_ref": order_ref, "facility": facility, "vendor_id": vendor_id, "lines": lines},
+        )
+
+    @server.tool(
+        name="erp_transfer_stock",
+        description="Move stock between locations. UECP blocks lots under recall.",
+    )
+    def erp_transfer_stock(
+        order_ref: str, facility: str, from_location: str, lines: list[dict[str, Any]]
+    ) -> dict[str, Any]:
+        return tools.call(
+            "erp_transfer_stock",
+            {
+                "order_ref": order_ref,
+                "facility": facility,
+                "from_location": from_location,
+                "lines": lines,
+            },
+        )
+
+    @server.tool(
+        name="crm_sync_patient_record",
+        description=(
+            "Send a patient record (one FHIR R4 resource or one HL7 v2 message) to a CRM or "
+            "outreach tool. UECP replaces PHI with format-preserving tokens first; only the "
+            "tokenized record is sent."
+        ),
+    )
+    def crm_sync_patient_record(
+        destination: str,
+        record_ref: str,
+        fhir: dict[str, Any] | None = None,
+        hl7: str | None = None,
+    ) -> dict[str, Any]:
+        args: dict[str, Any] = {"destination": destination, "record_ref": record_ref}
+        if fhir is not None:
+            args["fhir"] = fhir
+        if hl7 is not None:
+            args["hl7"] = hl7
+        return tools.call("crm_sync_patient_record", args)
 
     @server.tool(
         name="check_approval",

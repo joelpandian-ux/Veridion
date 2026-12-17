@@ -48,11 +48,14 @@ class Settings:
     archive_retention_days: int = 2555
     archive_seconds: float = 0.0  # >0: seal archive_tenants on this interval
     archive_tenants: tuple[str, ...] = ()
+    # Data residency: this node serves only tenants whose policy set names this region.
+    region: str | None = None
 
     @classmethod
     def from_env(cls) -> Settings:
         return cls(
             opa_url=os.environ.get("UECP_OPA_URL", "http://localhost:8181"),
+            region=os.environ.get("UECP_REGION") or None,
             database_url=os.environ.get("UECP_DATABASE_URL") or None,
             policy_dir=Path(os.environ.get("UECP_POLICY_DIR", REPO_ROOT / "policies")),
             reference_dir=Path(

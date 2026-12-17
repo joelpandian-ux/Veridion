@@ -9,6 +9,8 @@ from uecp.policy.store import (
     PolicySet,
     PolicyVersion,
     PostgresPolicyStore,
+    ResidencyError,
+    ResidencyGuard,
 )
 
 __all__ = [
@@ -21,4 +23,6 @@ __all__ = [
     "PolicySet",
     "PolicyVersion",
     "PostgresPolicyStore",
+    "ResidencyError",
+    "ResidencyGuard",
 ]

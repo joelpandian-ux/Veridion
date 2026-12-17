@@ -34,6 +34,7 @@ from uecp.api.auth import (
 from uecp.api.compiler_routes import router as compiler_router
 from uecp.api.discovery_routes import router as discovery_router
 from uecp.api.edge_routes import router as edge_router
+from uecp.api.industry_routes import router as industry_router
 from uecp.api.retail_routes import router as retail_router
 from uecp.api.summaries import summarize
 from uecp.api.trace_routes import router as trace_router
@@ -79,6 +80,8 @@ from uecp.policy import (
     PolicyRepository,
     PolicySet,
     PostgresPolicyStore,
+    ResidencyError,
+    ResidencyGuard,
 )
 from uecp.policy.analysis import find_conflicts
 from uecp.reference import ReferenceStore
@@ -273,6 +276,9 @@ def create_app(
     if settings.role == "edge":
         edge_sync, policies, opa = build_edge(settings, audit, opa, edge_http)
     app.state.edge_sync = edge_sync
+    app.state.settings = settings
+    if settings.region:
+        policies = ResidencyGuard(policies, settings.region)
     firewall = FirewallService(
         policies, opa, audit, approvals, notifier or build_notifier(settings)
     )
@@ -301,6 +307,12 @@ def create_app(
         start_sealing(app.state.archiver, settings.archive_tenants, settings.archive_seconds)
     app.include_router(archive_router)
     app.include_router(retail_router)
+    app.include_router(industry_router)
+
+    @app.exception_handler(ResidencyError)
+    def _residency(request: Request, exc: ResidencyError) -> JSONResponse:
+        # 421 Misdirected Request: the caller should use its tenant's regional endpoint.
+        return JSONResponse({"detail": str(exc)}, status_code=421)
 
     @app.exception_handler(PermissionError)
     def _read_only(request: Request, exc: PermissionError) -> JSONResponse:

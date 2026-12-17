@@ -67,3 +67,38 @@ class ReferenceStore:
             return Decimal(self._tenant(tenant_id)["fx_to_usd"][currency])
         except KeyError as exc:
             raise ReferenceDataError(f"no FX rate for {currency}") from exc
+
+    # ------------------------------------------------------- manufacturing pack
+    def bom(self, tenant_id: str, parent_sku_id: str) -> dict[str, Any]:
+        try:
+            row: dict[str, Any] = self._tenant(tenant_id)["boms"][parent_sku_id]
+        except KeyError as exc:
+            raise ReferenceDataError(f"no BOM for {parent_sku_id}") from exc
+        return row
+
+    def open_pos(self, tenant_id: str, plant: str, sku_id: str) -> list[dict[str, Any]]:
+        return [
+            p
+            for p in self._tenant(tenant_id).get("open_pos", [])
+            if p["plant"] == plant and p["uecp_sku_id"] == sku_id
+        ]
+
+    def daily_usage(self, tenant_id: str, plant: str, sku_id: str) -> Decimal:
+        row = self._tenant(tenant_id).get("daily_usage", {}).get(plant, {})
+        return Decimal(str(row.get(sku_id, "0")))
+
+    def inventory(self, tenant_id: str) -> dict[str, dict[str, Any]]:
+        inv: dict[str, dict[str, Any]] = self._tenant(tenant_id).get("inventory", {})
+        return inv
+
+    # ---------------------------------------------------------- healthcare pack
+    def section(self, tenant_id: str, name: str) -> Any:
+        """A whole reference section (lot trace, vendors, coordinators...), or ``{}``."""
+        return self._tenant(tenant_id).get(name, {})
+
+    def vendor(self, tenant_id: str, vendor_id: str) -> dict[str, Any]:
+        try:
+            row: dict[str, Any] = self._tenant(tenant_id)["vendors"][vendor_id]
+        except KeyError as exc:
+            raise ReferenceDataError(f"no vendor master record for {vendor_id}") from exc
+        return row

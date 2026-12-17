@@ -1,0 +1,88 @@
+{
+  "tiers": {
+    "081466849": [
+      {
+        "min_spend_usd": 0,
+        "rebate_pct": 0
+      },
+      {
+        "min_spend_usd": 2000000,
+        "rebate_pct": 3
+      },
+      {
+        "min_spend_usd": 5000000,
+        "rebate_pct": 5
+      },
+      {
+        "min_spend_usd": 10000000,
+        "rebate_pct": 7
+      }
+    ],
+    "default": [
+      {
+        "min_spend_usd": 0,
+        "rebate_pct": 0
+      },
+      {
+        "min_spend_usd": 1000000,
+        "rebate_pct": 2
+      }
+    ]
+  },
+  "vendors": [
+    {
+      "system": "sap_s4hana",
+      "subsidiary": "DE01",
+      "vendor_id": "0000410022",
+      "name": "Kessler Fastening GmbH",
+      "duns": "081466849",
+      "country": "DE",
+      "annual_spend_usd": 4200000
+    },
+    {
+      "system": "sap_s4hana",
+      "subsidiary": "IN04",
+      "vendor_id": "0000770415",
+      "name": "Kessler Fastening India Pvt Ltd",
+      "duns": "081466849",
+      "country": "IN",
+      "annual_spend_usd": 2900000
+    },
+    {
+      "system": "netsuite",
+      "subsidiary": "US02",
+      "vendor_id": "V-10931",
+      "name": "Kessler Fastening Inc.",
+      "duns": "081466849",
+      "country": "US",
+      "annual_spend_usd": 1800000
+    },
+    {
+      "system": "netsuite",
+      "subsidiary": "MX01",
+      "vendor_id": "V-22017",
+      "name": "Kessler Fastening de Mexico",
+      "duns": "081466849",
+      "country": "MX",
+      "annual_spend_usd": 1350000
+    },
+    {
+      "system": "sap_s4hana",
+      "subsidiary": "DE01",
+      "vendor_id": "0000410388",
+      "name": "Rhein Seals AG",
+      "tax_id": "DE811907745",
+      "country": "DE",
+      "annual_spend_usd": 640000
+    },
+    {
+      "system": "netsuite",
+      "subsidiary": "US02",
+      "vendor_id": "V-11502",
+      "name": "Delta Valve Works LLC",
+      "tax_id": "US-46-3921187",
+      "country": "US",
+      "annual_spend_usd": 910000
+    }
+  ]
+}

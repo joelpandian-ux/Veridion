@@ -445,8 +445,102 @@ export interface SettlementRun {
   variances: SettlementVariance[];
 }
 
+export interface EcoPlant {
+  plant: string;
+  old_component_on_hand: number;
+  stock_value_usd: number;
+  daily_usage: number;
+  days_of_stock: number | null;
+  open_pos: string[];
+  proposed_action: string;
+  proposed_effective_date: string;
+}
+
+export interface EcoSimulation {
+  bom_revision: string | null;
+  safety_critical: boolean;
+  total_stock_value_usd: number;
+  open_po_count: number;
+  plants: EcoPlant[];
+}
+
+export interface RebateReport {
+  suppliers: {
+    uecp_party_id: string;
+    supplier: string;
+    subsidiaries: string[];
+    vendor_records: number;
+    combined_spend_usd: number;
+    rebate_earned_separately_usd: number;
+    rebate_if_consolidated_usd: number;
+    consolidated_tier_pct: number;
+    missed_rebate_usd: number;
+  }[];
+  total_missed_rebate_usd: number;
+}
+
+export interface RebalanceProposal {
+  uecp_sku_id: string;
+  supplying_plant?: string;
+  receiving_plant: string;
+  quantity?: number;
+  transfer_price_usd?: number;
+  unfilled_quantity?: number;
+  note?: string;
+}
+
+export interface RecallRecord {
+  recall_id: string;
+  lot_number: string;
+  reason: string;
+  issued_by: string;
+  issued_at: string;
+  plan: {
+    locations: number;
+    units: Record<string, number>;
+    inventory_blocks: { location: string; qty: number; system: string }[];
+    rma_tickets: { location: string; qty: number }[];
+    patient_outreach: { clinic: string; assignee: string; patient_token: string; procedure: string }[];
+    trace_ms: number;
+  };
+  audit_vault_entry_hash: string;
+}
+
+export interface ComplianceControl {
+  control_id: string;
+  title: string;
+  soc2: string[];
+  iso27001_2022: string[];
+  status: "pass" | "fail" | "manual";
+  evidence: string;
+}
+
+export interface ComplianceEvidence {
+  generated_at: string;
+  policy_set_version: number;
+  summary: Record<"pass" | "fail" | "manual", number>;
+  controls: ComplianceControl[];
+}
+
 export const api = {
   me: () => request<Me>("/v1/me"),
+  simulateEco: (body: Record<string, unknown>) =>
+    request<EcoSimulation>("/v1/manufacturing/eco/simulate", { method: "POST", body: JSON.stringify(body) }),
+  rebatesSample: () =>
+    request<RebateReport>("/v1/manufacturing/rebates", { method: "POST", body: JSON.stringify({ sample: true }) }),
+  rebalance: () =>
+    request<{ transfer_markup_pct: number; cover_days: number; proposals: RebalanceProposal[] }>(
+      "/v1/manufacturing/rebalance",
+    ),
+  recalls: () => request<RecallRecord[]>("/v1/healthcare/recalls"),
+  issueRecall: (lot_number: string, reason: string) =>
+    request<RecallRecord>("/v1/healthcare/recalls", { method: "POST", body: JSON.stringify({ lot_number, reason }) }),
+  redactPhi: (body: { fhir?: unknown; hl7?: string }) =>
+    request<{ fhir?: unknown; hl7?: string; phi_fields: string[] }>("/v1/healthcare/phi/redact", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  complianceEvidence: () => request<ComplianceEvidence>("/v1/compliance/evidence"),
   edgeNodes: () => request<{ current_bundle_version: number | null; nodes: EdgeNode[] }>("/v1/edge/nodes"),
   archive: () => request<ArchiveReport>("/v1/audit/archive"),
   sealArchive: () => request<{ sealed: unknown[] }>("/v1/audit/archive/seal", { method: "POST" }),

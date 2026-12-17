@@ -1,0 +1,269 @@
+{
+  "catalog": {
+    "ortho_screw_4_5mm": {
+      "standard_cost_usd": "38.50"
+    },
+    "suture_kit_3_0": {
+      "standard_cost_usd": "6.20"
+    }
+  },
+  "lot_trace": [
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "warehouse",
+      "location_code": "DC-CENTRAL-01",
+      "qty": 142,
+      "system": "oracle_ebs",
+      "event": "received"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "clinic_consignment",
+      "location_code": "CLN-NORTH-03",
+      "qty": 9,
+      "system": "epic_supply",
+      "event": "consigned"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "clinic_consignment",
+      "location_code": "CLN-EAST-11",
+      "qty": 7,
+      "system": "epic_supply",
+      "event": "consigned"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "clinic_consignment",
+      "location_code": "CLN-WEST-07",
+      "qty": 8,
+      "system": "epic_supply",
+      "event": "consigned"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "clinic_consignment",
+      "location_code": "CLN-SOUTH-02",
+      "qty": 4,
+      "system": "epic_supply",
+      "event": "consigned"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-NORTH-03",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_fb1227f2f0a6b256",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-EAST-11",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_5d290cce137a4c99",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-WEST-07",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_764bd447e5722505",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-SOUTH-02",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_e70c37a1c2c932b2",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-NORTH-03",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_47e26d0556a1f0f3",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-EAST-11",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_aed29df4549a7803",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-WEST-07",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_8f8e269a433e1f48",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-SOUTH-02",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_f7399320031ec70e",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-NORTH-03",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_461829058d8225f9",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-EAST-11",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_fc388011ccde51f1",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-WEST-07",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_6ad5f6362b5ee563",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-SOUTH-02",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_891bccdf6398847f",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-NORTH-03",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_2ec26060f0eaec10",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-EAST-11",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_a5d3bcd011cf75f8",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-WEST-07",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_07443f574aff36a5",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-SOUTH-02",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_c46fe667f0e64c79",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-NORTH-03",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_b465489315e58485",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-EAST-11",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_3c4a9c9869034514",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-8841-X",
+      "location_kind": "patient",
+      "location_code": "CLN-WEST-07",
+      "qty": 1,
+      "system": "epic_ehr",
+      "patient_token": "ptk_33f19ff6386de7f5",
+      "event": "implanted"
+    },
+    {
+      "lot_number": "LOT-7710-B",
+      "location_kind": "warehouse",
+      "location_code": "DC-CENTRAL-01",
+      "qty": 60,
+      "system": "oracle_ebs",
+      "event": "received"
+    }
+  ],
+  "quarantined_lots": [
+    "LOT-6602-Q"
+  ],
+  "vendors": {
+    "V-MEDSUP-01": {
+      "name": "Meridian Surgical Supply",
+      "credentials": [
+        {
+          "type": "State distributor license (CA)",
+          "expires": "2027-06-30"
+        },
+        {
+          "type": "FDA establishment registration",
+          "expires": "2027-12-31"
+        }
+      ]
+    },
+    "V-ORTHO-22": {
+      "name": "Atlas Ortho Devices",
+      "credentials": [
+        {
+          "type": "State distributor license (CA)",
+          "expires": "2026-11-30"
+        },
+        {
+          "type": "ISO 13485 certificate",
+          "expires": "2027-03-15"
+        }
+      ]
+    }
+  },
+  "coordinators": {
+    "CLN-NORTH-03": "coordinator.north@example.com",
+    "CLN-EAST-11": "coordinator.east@example.com",
+    "CLN-WEST-07": "coordinator.west@example.com",
+    "CLN-SOUTH-02": "coordinator.south@example.com",
+    "default": "clinical_quality@example.com"
+  }
+}

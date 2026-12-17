@@ -31,8 +31,22 @@ PolicyType = Literal[
     "promo_margin_floor",
     "map_floor",
     "settlement_auto_clear",
+    # Manufacturing pack
+    "eco_stock_burn",
+    # Healthcare pack
+    "recalled_lot_block",
+    "vendor_credential_valid",
+    "phi_egress_redaction",
 ]
-ObjectType = Literal["CommercialQuote", "StockTransfer", "PromotionPublish", "SettlementVariance"]
+ObjectType = Literal[
+    "CommercialQuote",
+    "StockTransfer",
+    "PromotionPublish",
+    "SettlementVariance",
+    "EngineeringChange",
+    "SupplyOrder",
+    "PatientDataEgress",
+]
 AutonomyLevel = Literal["L1", "L2", "L3"]
 
 
@@ -95,6 +109,9 @@ class PolicySet(BaseModel):
     # People who may decide any ticket from Slack (the console uses the
     # approval_admin role instead, which Slack clicks cannot carry).
     approval_admins: list[str] = Field(default_factory=list)
+    # Data residency: the region this tenant's data must stay in (e.g. "us",
+    # "eu"). A node started with UECP_REGION refuses tenants of other regions.
+    region: str | None = None
 
     def by_id(self, policy_id: str) -> Policy:
         for p in self.policies:
@@ -157,6 +174,8 @@ def _validate_draft(tenant_id: str, draft: dict[str, Any]) -> dict[str, Any]:
     if dupes:
         raise PolicyConflictError(f"duplicate policy_id: {', '.join(dupes)}")
     content: dict[str, Any] = ps.model_dump(mode="json", exclude={"tenant_id", "version"})
+    if content.get("region") is None:
+        content.pop("region", None)  # keeps content hashes of pre-residency sets unchanged
     return content
 
 
@@ -397,3 +416,55 @@ def _row_to_version(r: dict[str, Any]) -> PolicyVersion:
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+class ResidencyError(PermissionError):
+    """The tenant's data belongs to another region than this node serves."""
+
+
+class ResidencyGuard:
+    """Wraps a policy repository so a regional node serves only its own tenants.
+
+    Every tenant-scoped write and read starts by loading the tenant's policy
+    set, so this is the one place residency is enforced. A tenant without a
+    region is allowed (single-region deployments).
+    """
+
+    def __init__(self, inner: PolicyRepository, region: str) -> None:
+        self.inner = inner
+        self.region = region
+
+    def _check(self, tenant_id: str, region: str | None) -> None:
+        if region is not None and region != self.region:
+            raise ResidencyError(
+                f"tenant {tenant_id} is resident in region {region!r}; "
+                f"this node serves {self.region!r}"
+            )
+
+    @property
+    def rego_ref(self) -> str:
+        return self.inner.rego_ref
+
+    def load(self, tenant_id: str) -> PolicySet:
+        ps = self.inner.load(tenant_id)
+        self._check(tenant_id, ps.region)
+        return ps
+
+    def publish(
+        self, tenant_id: str, draft: dict[str, Any], published_by: str, note: str | None = None
+    ) -> PolicyVersion:
+        self._check(tenant_id, draft.get("region"))
+        try:
+            current = self.inner.load(tenant_id).region
+        except KeyError:
+            current = None
+        self._check(tenant_id, current)
+        return self.inner.publish(tenant_id, draft, published_by, note)
+
+    def versions(self, tenant_id: str) -> list[PolicyVersion]:
+        self.load(tenant_id)
+        return self.inner.versions(tenant_id)
+
+    def activate(self, tenant_id: str, version: int) -> PolicyVersion:
+        self.load(tenant_id)
+        return self.inner.activate(tenant_id, version)

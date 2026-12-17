@@ -20,6 +20,9 @@ export function Nav() {
     { href: "/entities", label: "Entities" },
     { href: "/lineage", label: "Lineage and evidence" },
     { href: "/retail", label: "Retail" },
+    { href: "/manufacturing", label: "Manufacturing" },
+    { href: "/healthcare", label: "Healthcare" },
+    { href: "/compliance", label: "Compliance evidence" },
     { href: "/edge", label: "Edge nodes and archive" },
     ...(canManageClients ? [{ href: "/clients", label: "API clients" }] : []),
   ];
