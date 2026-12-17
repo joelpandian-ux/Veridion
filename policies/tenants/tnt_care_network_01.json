@@ -1,0 +1,66 @@
+{
+  "tenant_id": "tnt_care_network_01",
+  "version": 1,
+  "price_increment": "0.01",
+  "fail_mode": "closed",
+  "region": "us",
+  "tools": {
+    "erp.create_purchase_order": {
+      "max_level": "L3",
+      "l3_max_value_usd": "250000",
+      "l2_approvers": [
+        "supply_chain_director@example.com"
+      ]
+    },
+    "erp.transfer_stock": {
+      "max_level": "L3",
+      "l2_approvers": [
+        "supply_chain_director@example.com"
+      ]
+    },
+    "crm.sync_patient_record": {
+      "max_level": "L3",
+      "l2_approvers": [
+        "privacy_officer@example.com"
+      ]
+    }
+  },
+  "policies": [
+    {
+      "policy_id": "POL-HLT-RECALL-01",
+      "type": "recalled_lot_block",
+      "object": "SupplyOrder",
+      "rule_name": "No purchase, transfer or dispense of a recalled or quarantined lot",
+      "severity": "HARD_BLOCK",
+      "scope": {},
+      "params": {},
+      "approvers": [],
+      "explanation": "Once a lot is under recall or quarantine, no system may order, move or dispense it. There is no override."
+    },
+    {
+      "policy_id": "POL-HLT-VENDOR-CRED-01",
+      "type": "vendor_credential_valid",
+      "object": "SupplyOrder",
+      "rule_name": "Vendor credentials must be current",
+      "severity": "HARD_BLOCK",
+      "scope": {
+        "kind": "purchase_order"
+      },
+      "params": {},
+      "approvers": [],
+      "explanation": "Purchase orders may only go to vendors whose state license, FDA establishment registration and quality certificates are current on the order date."
+    },
+    {
+      "policy_id": "POL-HLT-PHI-EGRESS-01",
+      "type": "phi_egress_redaction",
+      "object": "PatientDataEgress",
+      "rule_name": "PHI leaves the trusted network only as tokens",
+      "severity": "AUTO_ADJUST",
+      "scope": {},
+      "params": {},
+      "approvers": [],
+      "explanation": "Patient names, MRNs, contact details, street addresses, full dates of birth and diagnosis codes sent to CRM, marketing or analytics tools are replaced with format-preserving tokens before they leave the hospital network."
+    }
+  ],
+  "approval_admins": []
+}

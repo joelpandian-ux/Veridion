@@ -124,6 +124,36 @@ end-to-end slice, the **Quote-to-Margin Firewall**.
   auto-approves balanced clearing journals for small benign variances and
   sends the rest to the controller. Read-only Shopify (GraphQL, queries only)
   and Stripe (restricted keys only) connectors feed it.
+- **Manufacturing pack** (console > Manufacturing): `plm.release_eco` is
+  checked before an Engineering Change Order goes live. UECP looks up stock
+  of the old component, its value and open POs at every plant, and when the
+  cutover would strand stock (`eco_stock_burn`, the playbook's ~$185k of
+  fasteners in Germany) it holds the change for the supply chain VP with a
+  per-plant cutover date and the POs to cancel. Safety-critical components
+  cut over at once and the old stock is quarantined. Read-side analyses:
+  missed volume rebates across subsidiaries buying from one global supplier
+  (sample: $504,500 left on the table), and shortage rebalancing proposals
+  priced at the arm's-length transfer markup.
+- **Healthcare pack** (console > Healthcare, tenant `tnt_care_network_01`):
+  a lot recall blocks the lot at every location, opens returns and routes
+  outreach for affected patients to their clinic's coordinator by patient
+  token only; from then on `erp.create_purchase_order` and
+  `erp.transfer_stock` naming the lot are hard-blocked, as are orders to
+  vendors whose licenses or certificates have expired.
+  `crm.sync_patient_record` returns `ALLOW_WITH_REDACTION`: names, MRNs,
+  contact details, street addresses, diagnosis codes and full birth dates
+  in FHIR R4 or HL7 v2 are replaced with format-preserving keyed tokens
+  before leaving the network, and the raw record never reaches the audit
+  vault.
+- **Data residency**: a node started with `UECP_REGION` serves only tenants
+  whose policy set names that region (others get HTTP 421), and a policy
+  publish cannot move a tenant to another region.
+- **Compliance evidence** (console > Compliance evidence): a snapshot of the
+  controls UECP can check itself (audit chain, WORM archive, signing key,
+  SSO, fail-closed, managed tokenization key, residency), mapped to SOC 2
+  criteria and ISO 27001:2022 Annex A. It supports an audit; it is not one.
+- **Audit event feed** (`GET /v1/audit/events?after_seq=`): a cursor feed
+  of hash-chained audit entries for a SIEM, Kafka Connect or NATS bridge.
 - **Audit vault**: per-tenant SHA-256 hash chain, append-only in Postgres,
   tenant row-level security, chain verification and Merkle root.
 
@@ -252,6 +282,13 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 | GET | `/v1/audit/archive` | Sealed segments, re-verified |
 | POST | `/v1/retail/promotions/simulate` | Promotion what-if (net margin, MAP, compliant cap) |
 | POST | `/v1/retail/settlements/reconcile` | Payouts vs GL; clearing journals and escalations |
+| POST | `/v1/manufacturing/eco/simulate` | ECO pre-flight what-if per plant |
+| POST | `/v1/manufacturing/rebates` | Missed volume rebates across subsidiaries (`sample: true` for demo data) |
+| GET | `/v1/manufacturing/rebalance` | Shortage rebalancing transfers at the arm's-length markup |
+| POST/GET | `/v1/healthcare/recalls` | Issue a lot recall (approvers) / list recalls |
+| POST | `/v1/healthcare/phi/redact` | Preview PHI tokenization of a FHIR resource or HL7 message |
+| GET | `/v1/compliance/evidence` | SOC 2 / ISO 27001 control evidence snapshot |
+| GET | `/v1/audit/events` | Cursor feed of audit entries for export |
 | GET | `/healthz` | Liveness and OPA reachability |
 
 ## Layout

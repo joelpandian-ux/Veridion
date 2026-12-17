@@ -10,9 +10,17 @@
       "object": "CommercialQuote",
       "rule_name": "B2B Direct Minimum Contribution Margin Floor (22%)",
       "severity": "BLOCK_WITH_OVERRIDE",
-      "scope": {"brand_code": "APEX_PRO", "channel": "B2B_DIRECT"},
-      "params": {"min_margin_pct": 22},
-      "approvers": ["regional_vp_finance@example.com", "slack://C04FINANCE"],
+      "scope": {
+        "brand_code": "APEX_PRO",
+        "channel": "B2B_DIRECT"
+      },
+      "params": {
+        "min_margin_pct": 22
+      },
+      "approvers": [
+        "regional_vp_finance@example.com",
+        "slack://C04FINANCE"
+      ],
       "explanation": "APEX_PRO quotes sold B2B direct must keep at least 22% gross margin. Below that, a regional VP of Finance must approve."
     },
     {
@@ -22,7 +30,9 @@
       "rule_name": "Counterparty credit limit ceiling",
       "severity": "HARD_BLOCK",
       "scope": {},
-      "params": {"max_utilization_pct": 100},
+      "params": {
+        "max_utilization_pct": 100
+      },
       "approvers": [],
       "explanation": "No quote may push a customer's receivables above their approved credit limit."
     },
@@ -32,9 +42,15 @@
       "object": "CommercialQuote",
       "rule_name": "Maximum line discount (B2B direct)",
       "severity": "BLOCK_WITH_OVERRIDE",
-      "scope": {"channel": "B2B_DIRECT"},
-      "params": {"max_discount_pct": 30},
-      "approvers": ["regional_vp_sales@example.com"],
+      "scope": {
+        "channel": "B2B_DIRECT"
+      },
+      "params": {
+        "max_discount_pct": 30
+      },
+      "approvers": [
+        "regional_vp_sales@example.com"
+      ],
       "explanation": "No B2B direct quote line may be discounted more than 30% off list without sales leadership approval."
     },
     {
@@ -44,7 +60,9 @@
       "rule_name": "Arm's-length cost-plus transfer pricing (6%)",
       "severity": "AUTO_ADJUST",
       "scope": {},
-      "params": {"min_markup_pct": 6},
+      "params": {
+        "min_markup_pct": 6
+      },
       "approvers": [],
       "explanation": "Intercompany transfers must be priced at least 6% above standard cost. The firewall raises a lower price automatically."
     },
@@ -56,20 +74,47 @@
       "severity": "BLOCK_WITH_OVERRIDE",
       "scope": {},
       "params": {},
-      "approvers": ["global_supply_chain_vp@example.com"],
+      "approvers": [
+        "global_supply_chain_vp@example.com"
+      ],
       "explanation": "A stock transfer may not leave the supplying plant below its safety stock without supply chain approval."
+    },
+    {
+      "policy_id": "POL-MFG-ECO-BURN-02",
+      "type": "eco_stock_burn",
+      "object": "EngineeringChange",
+      "rule_name": "Exhaust non-safety-critical stock before revision cutover",
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "scope": {},
+      "params": {
+        "min_stock_value_usd": 10000
+      },
+      "approvers": [
+        "global_supply_chain_vp@example.com"
+      ],
+      "explanation": "Before an ECO replaces a component that is not safety-critical, plants holding $10,000 or more of the old part hold their cutover until it is used up or moved to service spares, with supply chain approval."
     }
   ],
   "tools": {
     "crm.commit_quote": {
       "max_level": "L3",
       "l3_max_value_usd": "250000",
-      "l2_approvers": ["sales_ops@example.com"]
+      "l2_approvers": [
+        "sales_ops@example.com"
+      ]
     },
     "sap_s4hana.create_intercompany_sto": {
       "max_level": "L3",
       "l3_max_value_usd": "500000",
-      "l2_approvers": ["global_supply_chain_vp@example.com"]
+      "l2_approvers": [
+        "global_supply_chain_vp@example.com"
+      ]
+    },
+    "plm.release_eco": {
+      "max_level": "L3",
+      "l2_approvers": [
+        "global_supply_chain_vp@example.com"
+      ]
     }
   }
 }

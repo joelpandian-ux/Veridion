@@ -1,9 +1,122 @@
 {
   "catalog": {
-    "sku_ind_valve_404": {"standard_cost_usd": "268.50"}
+    "sku_ind_valve_404": {
+      "standard_cost_usd": "268.50"
+    },
+    "sku_fastener_m12_a": {
+      "standard_cost_usd": "44.05"
+    },
+    "sku_fastener_m12_b": {
+      "standard_cost_usd": "46.10"
+    },
+    "sku_seal_ring_7": {
+      "standard_cost_usd": "12.40"
+    },
+    "sku_pump_assy_900": {
+      "standard_cost_usd": "1840.00"
+    }
   },
   "inventory": {
-    "PL_DE_01": {"sku_ind_valve_404": {"on_hand": "4200", "safety_stock": "500"}},
-    "PL_IN_04": {"sku_ind_valve_404": {"on_hand": "0", "safety_stock": "200"}}
+    "PL_DE_01": {
+      "sku_ind_valve_404": {
+        "on_hand": "4200",
+        "safety_stock": "500"
+      },
+      "sku_fastener_m12_a": {
+        "on_hand": "4200",
+        "safety_stock": "0"
+      },
+      "sku_seal_ring_7": {
+        "on_hand": "900",
+        "safety_stock": "100"
+      }
+    },
+    "PL_IN_04": {
+      "sku_ind_valve_404": {
+        "on_hand": "0",
+        "safety_stock": "200"
+      },
+      "sku_fastener_m12_a": {
+        "on_hand": "0",
+        "safety_stock": "0"
+      },
+      "sku_seal_ring_7": {
+        "on_hand": "40",
+        "safety_stock": "150"
+      }
+    },
+    "PL_US_02": {
+      "sku_fastener_m12_a": {
+        "on_hand": "300",
+        "safety_stock": "0"
+      },
+      "sku_ind_valve_404": {
+        "on_hand": "350",
+        "safety_stock": "400"
+      },
+      "sku_seal_ring_7": {
+        "on_hand": "500",
+        "safety_stock": "120"
+      }
+    }
+  },
+  "boms": {
+    "sku_pump_assy_900": {
+      "revision": "C",
+      "components": [
+        {
+          "uecp_sku_id": "sku_fastener_m12_a",
+          "qty_per": "8",
+          "safety_critical": false
+        },
+        {
+          "uecp_sku_id": "sku_seal_ring_7",
+          "qty_per": "2",
+          "safety_critical": true
+        },
+        {
+          "uecp_sku_id": "sku_ind_valve_404",
+          "qty_per": "1",
+          "safety_critical": false
+        }
+      ]
+    }
+  },
+  "open_pos": [
+    {
+      "po_number": "450001731",
+      "plant": "PL_DE_01",
+      "uecp_sku_id": "sku_fastener_m12_a",
+      "qty": 1000
+    },
+    {
+      "po_number": "450001732",
+      "plant": "PL_DE_01",
+      "uecp_sku_id": "sku_fastener_m12_a",
+      "qty": 800
+    },
+    {
+      "po_number": "450001733",
+      "plant": "PL_DE_01",
+      "uecp_sku_id": "sku_fastener_m12_a",
+      "qty": 1200
+    }
+  ],
+  "daily_usage": {
+    "PL_DE_01": {
+      "sku_fastener_m12_a": "120",
+      "sku_seal_ring_7": "20",
+      "sku_ind_valve_404": "60"
+    },
+    "PL_US_02": {
+      "sku_fastener_m12_a": "40",
+      "sku_seal_ring_7": "10",
+      "sku_ind_valve_404": "15"
+    },
+    "PL_IN_04": {
+      "sku_fastener_m12_a": "0",
+      "sku_seal_ring_7": "6",
+      "sku_ind_valve_404": "10"
+    }
   }
 }

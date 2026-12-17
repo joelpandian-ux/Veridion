@@ -159,7 +159,11 @@ def test_mcp_protocol_round_trip(api: TestClient) -> None:
         "check_approval",
         "commerce_publish_promotion",
         "crm_commit_quote",
+        "crm_sync_patient_record",
         "erp_create_intercompany_sto",
+        "erp_create_purchase_order",
+        "erp_transfer_stock",
+        "plm_release_eco",
     ]
     assert result["status"] == "committed"
     assert len(sandbox.writes) == 1

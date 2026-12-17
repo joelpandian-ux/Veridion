@@ -16,18 +16,30 @@ ERP/CRM write tool. The gateway:
 
 from __future__ import annotations
 
+import hashlib
 import time
 import uuid
 from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from uecp.audit.vault import canonical_json
 from uecp.cdm import CommercialQuote
-from uecp.firewall.service import Autonomy, Decision, FirewallService, apply_autonomy
+from uecp.connectors.keys import Keyring, keyring_from_env
+from uecp.firewall.service import (
+    Autonomy,
+    Decision,
+    FirewallService,
+    PolicyOutcome,
+    apply_autonomy,
+)
+from uecp.healthcare.phi import PhiTokenizer, redact_fhir, redact_hl7
+from uecp.healthcare.recall import RecallRegistry
+from uecp.healthcare.supply import SupplyOrderArgs, simulate_supply_order
 from uecp.ids import prefixed
+from uecp.manufacturing.eco import EcoArgs, simulate_eco
 from uecp.policy import PolicySet
 from uecp.reference import ReferenceDataError, ReferenceStore
 from uecp.retail.promo import PromotionArgs, simulate_promotion
@@ -66,6 +78,17 @@ class StockTransferArgs(BaseModel):
     transfer_price_usd: Decimal = Field(ge=0)
 
 
+class PatientSyncArgs(BaseModel):
+    """Arguments of ``crm.sync_patient_record``: one FHIR R4 resource or one HL7 v2 message."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    destination: str = Field(min_length=1, max_length=120)
+    record_ref: str = Field(min_length=1, max_length=120)
+    fhir: dict[str, Any] | None = None
+    hl7: str | None = Field(default=None, max_length=200_000)
+
+
 class ToolArgumentsError(ValueError):
     pass
 
@@ -88,9 +111,23 @@ def effective_autonomy(
 
 
 class McpGateway:
-    def __init__(self, firewall: FirewallService, reference: ReferenceStore) -> None:
+    def __init__(
+        self,
+        firewall: FirewallService,
+        reference: ReferenceStore,
+        recalls: RecallRegistry | None = None,
+        keyring: Keyring | None = None,
+    ) -> None:
         self.fw = firewall
         self.ref = reference
+        self.recalls = recalls or RecallRegistry(firewall.vault)
+        self._keyring = keyring
+
+    @property
+    def keyring(self) -> Keyring:
+        if self._keyring is None:
+            self._keyring = keyring_from_env()
+        return self._keyring
 
     def intercept(self, tenant_id: str, req: ToolInterceptRequest) -> dict[str, Any]:
         started = time.perf_counter()
@@ -108,6 +145,12 @@ class McpGateway:
             result = self._create_sto(tenant_id, req, idem, policy_set)
         elif req.target_tool == "commerce.publish_promotion":
             result = self._publish_promotion(tenant_id, req, idem, policy_set)
+        elif req.target_tool == "plm.release_eco":
+            result = self._release_eco(tenant_id, req, idem, policy_set)
+        elif req.target_tool in ("erp.create_purchase_order", "erp.transfer_stock"):
+            result = self._supply_order(tenant_id, req, idem, policy_set)
+        elif req.target_tool == "crm.sync_patient_record":
+            result = self._sync_patient(tenant_id, req, idem, policy_set)
         else:
             result = self._refuse(
                 tenant_id, req, idem, f"tool {req.target_tool!r} has no interception handler yet"
@@ -443,3 +486,274 @@ class McpGateway:
                 },
             )
         return response
+
+    # ------------------------------------------- shared tail for vertical tools
+    def _finish(
+        self,
+        tenant_id: str,
+        req: ToolInterceptRequest,
+        idem: str,
+        policy_set: PolicySet,
+        *,
+        evaluation_id: str,
+        started: float,
+        outcome: PolicyOutcome,
+        opa_input: dict[str, Any],
+        simulation: dict[str, Any],
+        value_usd: Decimal,
+        summary: dict[str, Any],
+        compensation: dict[str, Any] | None,
+        proposed: dict[str, Any] | None = None,
+        adjusted: dict[str, Any] | None = None,
+        audit_request: dict[str, Any] | None = None,
+        hard_block_note: str = "Hard block: change the write; overrides are not allowed.",
+    ) -> dict[str, Any]:
+        cfg = policy_set.tools[req.target_tool]
+        level = effective_autonomy(
+            req.execution_mode.level, Autonomy(cfg.max_level), value_usd, cfg.l3_max_value_usd
+        )
+        decision = apply_autonomy(outcome.decision, level)
+        if adjusted is not None and decision == Decision.ALLOW_COMMIT:
+            decision = Decision.ALLOW_WITH_REDACTION
+        response: dict[str, Any] = {
+            "evaluation_id": evaluation_id,
+            "decision": decision.value,
+            "autonomy_level": level.value,
+            "deterministic_simulation": simulation,
+            "policy_checks_passed": [
+                p
+                for p in outcome.evaluated
+                if p not in outcome.violated_ids or policy_set.by_id(p).severity == "AUTO_ADJUST"
+            ],
+            "violated_policies": self.fw.violations_out(outcome),
+            "adjusted_arguments": adjusted,
+            "proposed_arguments": proposed,
+            "idempotency_key": idem,
+            "rollback_compensation_token": None,
+            "remediation_workflow": None,
+        }
+        if level != Autonomy.L3:
+            response["policy_decision"] = outcome.decision.value
+        if outcome.engine_error:
+            response["engine_error"] = outcome.engine_error
+        if decision == Decision.QUARANTINE_APPROVAL_REQUIRED:
+            response["remediation_workflow"] = self.fw.open_ticket(
+                policy_set,
+                tenant_id,
+                evaluation_id,
+                outcome.violated_ids,
+                cfg.l2_approvers,
+                {**summary, "actor": req.agent_identity, "violations": outcome.violations},
+            )
+        elif decision == Decision.HARD_BLOCK:
+            response["remediation_workflow"] = {
+                "approval_ticket_id": None,
+                "routed_to": [],
+                "instructions": hard_block_note,
+            }
+        response["latency_ms"] = round((time.perf_counter() - started) * 1000)
+        entry = self.fw.vault.append(
+            tenant_id,
+            "mcp.tool_intercept",
+            evaluation_id,
+            {
+                "request": audit_request or req.model_dump(mode="json"),
+                "policy_set_version": policy_set.version,
+                "rego_ref": self.fw.policies.rego_ref,
+                "opa_input": opa_input,
+                "response": response,
+            },
+        )
+        response["audit_vault_entry_hash"] = "0x" + entry.entry_hash
+        allowed = (Decision.ALLOW_COMMIT, Decision.ALLOW_WITH_REDACTION)
+        if decision in allowed and compensation is not None:
+            response["rollback_compensation_token"] = self._rollback(
+                tenant_id, evaluation_id, {**compensation, "idempotency_key": idem}
+            )
+        return response
+
+    # ------------------------------------------------ manufacturing: ECO release
+    def _release_eco(
+        self, tenant_id: str, req: ToolInterceptRequest, idem: str, policy_set: PolicySet
+    ) -> dict[str, Any]:
+        """Manufacturing playbook steps 2-3: stop an ECO from stranding old stock."""
+        started = time.perf_counter()
+        try:
+            args = EcoArgs.model_validate(req.tool_arguments)
+        except ValidationError as exc:
+            raise ToolArgumentsError(str(exc)) from exc
+        try:
+            simulation = simulate_eco(tenant_id, args, self.ref)
+        except ReferenceDataError as exc:
+            return self._refuse(tenant_id, req, idem, str(exc))
+        evaluation_id = prefixed("eval")
+        context = {"parent_sku_id": args.parent_sku_id, "actor_type": "AI_AGENT"}
+        outcome, opa_input = self.fw.run_policies(
+            policy_set, "EngineeringChange", context, simulation
+        )
+        plants = simulation["plants"]
+        proposed = None
+        if outcome.violations or simulation["safety_critical"]:
+            proposed = {
+                "effective_dates": {p["plant"]: p["proposed_effective_date"] for p in plants},
+                "cancel_purchase_orders": [po for p in plants for po in p["open_pos"]],
+                "quarantine_old_stock_at": [
+                    p["plant"]
+                    for p in plants
+                    if p["proposed_action"] == "cut_over_and_quarantine_old_stock"
+                ],
+                "reason": (
+                    f"{args.old_component} is safety-critical: cut over now and quarantine it"
+                    if simulation["safety_critical"]
+                    else "Phase the cutover per plant so on-hand stock is consumed first, "
+                    "and cancel open POs for the old component"
+                ),
+            }
+        summary = {
+            "title": f"ECO {args.eco_number}: {args.old_component} -> {args.new_component} "
+            f"in {args.parent_sku_id}",
+            "facts": {
+                "Old stock at risk": f"${simulation['total_stock_value_usd']:,.2f}",
+                "Plants holding stock": ", ".join(simulation["plants_with_stock"]) or "none",
+                "Open POs": str(simulation["open_po_count"]),
+            },
+        }
+        return self._finish(
+            tenant_id,
+            req,
+            idem,
+            policy_set,
+            evaluation_id=evaluation_id,
+            started=started,
+            outcome=outcome,
+            opa_input=opa_input,
+            simulation=simulation,
+            value_usd=Decimal(str(simulation["total_stock_value_usd"])),
+            summary=summary,
+            proposed=proposed,
+            compensation={"tool": "plm.revert_eco", "arguments": {"eco_number": args.eco_number}},
+        )
+
+    # ------------------------------------------- healthcare: supply pre-write
+    def _supply_order(
+        self, tenant_id: str, req: ToolInterceptRequest, idem: str, policy_set: PolicySet
+    ) -> dict[str, Any]:
+        """Healthcare playbook step 2: no orders or moves of recalled lots, no lapsed vendors."""
+        started = time.perf_counter()
+        try:
+            args = SupplyOrderArgs.model_validate(req.tool_arguments)
+        except ValidationError as exc:
+            raise ToolArgumentsError(str(exc)) from exc
+        po = req.target_tool == "erp.create_purchase_order"
+        if po and not args.vendor_id:
+            raise ToolArgumentsError("erp.create_purchase_order needs vendor_id")
+        kind: Literal["purchase_order", "transfer"] = "purchase_order" if po else "transfer"
+        try:
+            simulation = simulate_supply_order(
+                tenant_id, kind, args, self.ref, self.recalls.recalled(tenant_id)
+            )
+        except ReferenceDataError as exc:
+            return self._refuse(tenant_id, req, idem, str(exc))
+        evaluation_id = prefixed("eval")
+        context = {"kind": kind, "facility": args.facility, "actor_type": "AI_AGENT"}
+        outcome, opa_input = self.fw.run_policies(policy_set, "SupplyOrder", context, simulation)
+        summary = {
+            "title": f"{'Purchase order' if po else 'Stock transfer'} {args.order_ref} "
+            f"for {args.facility}",
+            "facts": {
+                "Lots": ", ".join(simulation["lots"]) or "none",
+                "Value": f"${simulation['order_value_usd']:,.2f}",
+            },
+        }
+        notes = []
+        if simulation["recalled_lots"]:
+            notes.append(f"remove recalled lot(s) {', '.join(simulation['recalled_lots'])}")
+        if simulation["expired_credentials"]:
+            notes.append("order from a vendor with current credentials")
+        return self._finish(
+            tenant_id,
+            req,
+            idem,
+            policy_set,
+            evaluation_id=evaluation_id,
+            started=started,
+            outcome=outcome,
+            opa_input=opa_input,
+            simulation=simulation,
+            value_usd=Decimal(str(simulation["order_value_usd"])),
+            summary=summary,
+            compensation={
+                "tool": "erp.cancel_purchase_order" if po else "erp.reverse_transfer",
+                "arguments": {"order_ref": args.order_ref},
+            },
+            hard_block_note="Hard block: " + ("; ".join(notes) or "change the order") + ".",
+        )
+
+    # ---------------------------------------------- healthcare: PHI egress
+    def _sync_patient(
+        self, tenant_id: str, req: ToolInterceptRequest, idem: str, policy_set: PolicySet
+    ) -> dict[str, Any]:
+        """Healthcare playbook step 1: PHI leaves the network only as tokens.
+
+        The raw record is never written to the audit vault or echoed back: the
+        audit entry keeps the redacted record and a SHA-256 of the original.
+        """
+        started = time.perf_counter()
+        try:
+            args = PatientSyncArgs.model_validate(req.tool_arguments)
+        except ValidationError as exc:
+            raise ToolArgumentsError(str(exc)) from exc
+        if (args.fhir is None) == (args.hl7 is None):
+            raise ToolArgumentsError("send exactly one of fhir or hl7")
+        enforce = any(
+            p.type == "phi_egress_redaction" and p.object == "PatientDataEgress"
+            for p in policy_set.policies
+        )
+        tok = PhiTokenizer(tenant_id, self.keyring)
+        if args.fhir is not None:
+            redacted_fhir, fields = redact_fhir(args.fhir, tok)
+            redacted: dict[str, Any] = {"fhir": redacted_fhir}
+        else:
+            redacted_hl7, fields = redact_hl7(args.hl7 or "", tok)
+            redacted = {"hl7": redacted_hl7}
+        redacted_args = {"destination": args.destination, "record_ref": args.record_ref, **redacted}
+        simulation = {
+            "destination": args.destination,
+            "phi_field_count": len(fields),
+            "phi_fields": fields,
+            "format": "fhir" if args.fhir is not None else "hl7v2",
+            "tokenization_key_version": self.keyring.current_version,
+        }
+        evaluation_id = prefixed("eval")
+        context = {"destination": args.destination, "actor_type": "AI_AGENT"}
+        outcome, opa_input = self.fw.run_policies(
+            policy_set, "PatientDataEgress", context, simulation
+        )
+        adjust = enforce and bool(fields)
+        audit_request = {
+            **req.model_dump(mode="json", exclude={"tool_arguments"}),
+            "tool_arguments": redacted_args if enforce else {"withheld": True},
+            "tool_arguments_sha256": hashlib.sha256(canonical_json(req.tool_arguments)).hexdigest(),
+        }
+        return self._finish(
+            tenant_id,
+            req,
+            idem,
+            policy_set,
+            evaluation_id=evaluation_id,
+            started=started,
+            outcome=outcome,
+            opa_input=opa_input,
+            simulation=simulation,
+            value_usd=Decimal(0),
+            summary={
+                "title": f"Patient record {args.record_ref} to {args.destination}",
+                "facts": {"PHI fields tokenized": str(len(fields))},
+            },
+            adjusted=redacted_args if adjust else None,
+            audit_request=audit_request,
+            compensation={
+                "tool": "crm.delete_patient_record",
+                "arguments": {"destination": args.destination, "record_ref": args.record_ref},
+            },
+        )
