@@ -1,0 +1,17 @@
+{{- if eq .Values.role "edge" }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "uecp.fullname" . }}-bundle-cache
+  labels: {{- include "uecp.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep   # keep the last good bundle across reinstalls
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.edge.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.edge.persistence.size }}
+{{- end }}

@@ -14,6 +14,9 @@ class Permission(StrEnum):
     POLICY_WRITE = "policy_write"  # publish / activate policy sets
     ROLLBACK = "rollback"  # request compensation for an allowed write
     MANAGE_CLIENTS = "manage_clients"  # create / disable API clients
+    EDGE_SYNC = "edge_sync"  # edge node: pull signed policy bundles, report chain heads
+    ARCHIVE = "archive"  # seal the audit chain into WORM storage
+    RECONCILE = "reconcile"  # run settlement reconciliation (posts L3 clearing journals)
 
 
 ROLES: dict[str, frozenset[Permission]] = {
@@ -23,8 +26,10 @@ ROLES: dict[str, frozenset[Permission]] = {
     "approval_admin": frozenset({Permission.READ, Permission.DECIDE, Permission.DECIDE_ANY}),
     "policy_admin": frozenset({Permission.READ, Permission.POLICY_WRITE}),
     # AI agents, CRM webhooks, ERP user-exits, RPA bots.
-    "agent": frozenset({Permission.EVALUATE}),
-    "admin": frozenset(set(Permission) - {Permission.EVALUATE}),
+    "agent": frozenset({Permission.EVALUATE, Permission.RECONCILE}),
+    # Edge nodes running inside a customer network (outbound-only channel).
+    "edge": frozenset({Permission.EDGE_SYNC}),
+    "admin": frozenset(set(Permission) - {Permission.EVALUATE, Permission.EDGE_SYNC}),
 }
 
 

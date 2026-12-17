@@ -1,0 +1,14 @@
+{
+  "fx_to_usd": {"EUR": "1.08", "GBP": "1.27"},
+  "channels": {
+    "MARKETPLACE_AMAZON": {"commission_pct": 15, "payment_fee_pct": 0, "fx_buffer_pct": 2},
+    "D2C_SHOPIFY": {"commission_pct": 0, "payment_fee_pct": 2.9, "fx_buffer_pct": 0},
+    "POS_STORES": {"commission_pct": 0, "payment_fee_pct": 1.8, "fx_buffer_pct": 0}
+  },
+  "retail_catalog": {
+    "SKU-BRB-RUN-001": {"brand_code": "BRAND_B", "description": "Brand B Stride runner", "list_price": "100.00", "currency": "USD", "landed_cost_usd": "46.80", "map_price": "78.00", "map_agreement": "MAP-2026-014 (Brand A wholesale)"},
+    "SKU-BRB-RUN-002": {"brand_code": "BRAND_B", "description": "Brand B Stride trail", "list_price": "120.00", "currency": "USD", "landed_cost_usd": "51.00", "map_price": "93.60", "map_agreement": "MAP-2026-014 (Brand A wholesale)"},
+    "SKU-BRB-SLD-010": {"brand_code": "BRAND_B", "description": "Brand B slide", "list_price": "40.00", "currency": "USD", "landed_cost_usd": "14.20"},
+    "SKU-BRC-TEE-100": {"brand_code": "BRAND_C", "description": "Brand C organic tee (EU)", "list_price": "35.00", "currency": "EUR", "landed_cost_usd": "9.10"}
+  }
+}

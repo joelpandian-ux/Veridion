@@ -19,6 +19,8 @@ export function Nav() {
     { href: "/variance", label: "Margin variance" },
     { href: "/entities", label: "Entities" },
     { href: "/lineage", label: "Lineage and evidence" },
+    { href: "/retail", label: "Retail" },
+    { href: "/edge", label: "Edge nodes and archive" },
     ...(canManageClients ? [{ href: "/clients", label: "API clients" }] : []),
   ];
   return (

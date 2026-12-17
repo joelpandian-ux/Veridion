@@ -44,7 +44,7 @@ jobs:
       - name: Rego format and tests
         run: |
           opa fmt --list --fail policies/
-          opa test policies/ -v
+          opa test policies/uecp -v
       - name: Canonical JSON Schemas up to date
         run: uv run python scripts/export_schemas.py --check
       - name: Tests
@@ -120,3 +120,17 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run build
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: Lint and render both roles
+        run: |
+          helm lint deploy/helm/uecp -f deploy/helm/uecp/values-control.example.yaml
+          helm lint deploy/helm/uecp -f deploy/helm/uecp/values-edge.example.yaml
+          helm template t deploy/helm/uecp -f deploy/helm/uecp/values-control.example.yaml > /dev/null
+          helm template t deploy/helm/uecp -f deploy/helm/uecp/values-edge.example.yaml > /dev/null

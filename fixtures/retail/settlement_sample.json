@@ -1,0 +1,471 @@
+{
+ "contract_fee_pct": "2.9",
+ "cutoff": "2026-11-30T23:59:59Z",
+ "payouts": [
+  {
+   "payout_id": "po_1001",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0001",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "120.00",
+     "fee": "3.48",
+     "net": "116.52",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0001"
+    },
+    {
+     "id": "txn_0002",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "80.00",
+     "fee": "2.32",
+     "net": "77.68",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0002"
+    },
+    {
+     "id": "txn_0003",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "200.00",
+     "fee": "5.80",
+     "net": "194.20",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0003"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1002",
+   "currency": "EUR",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0004",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "250.00",
+     "fee": "7.25",
+     "net": "242.75",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0004"
+    },
+    {
+     "id": "txn_0005",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "149.99",
+     "fee": "4.35",
+     "net": "145.64",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0005"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1003",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0006",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "5000.00",
+     "fee": "155.00",
+     "net": "4845.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0006"
+    },
+    {
+     "id": "txn_0007",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "3000.00",
+     "fee": "93.00",
+     "net": "2907.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0007"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1004",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0008",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "600.00",
+     "fee": "17.40",
+     "net": "582.60",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0008"
+    },
+    {
+     "id": "txn_0009",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "450.00",
+     "fee": "13.05",
+     "net": "436.95",
+     "created": "2026-12-01T00:30:00Z",
+     "source": "ch_0009"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1005",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0010",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "300.00",
+     "fee": "8.70",
+     "net": "291.30",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0010"
+    },
+    {
+     "id": "txn_0011",
+     "type": "adjustment",
+     "reporting_category": "dispute",
+     "amount": "-189.00",
+     "fee": "15.00",
+     "net": "-204.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "dp_0001"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1006",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0012",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "240.00",
+     "fee": "6.96",
+     "net": "233.04",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0012"
+    },
+    {
+     "id": "txn_0013",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "400.00",
+     "fee": "11.60",
+     "net": "388.40",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0013"
+    },
+    {
+     "id": "txn_0014",
+     "type": "refund",
+     "reporting_category": "refund",
+     "amount": "-240.00",
+     "fee": "0.00",
+     "net": "-240.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_9001"
+    },
+    {
+     "id": "txn_0015",
+     "type": "refund",
+     "reporting_category": "refund",
+     "amount": "-60.00",
+     "fee": "0.00",
+     "net": "-60.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_9002"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1007",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0016",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "2000.00",
+     "fee": "58.00",
+     "net": "1942.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0016"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1008",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0017",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "150000.00",
+     "fee": "4650.00",
+     "net": "145350.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0017"
+    },
+    {
+     "id": "txn_0018",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "150000.00",
+     "fee": "4650.00",
+     "net": "145350.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0018"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1009",
+   "currency": "GBP",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0019",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "89.99",
+     "fee": "2.61",
+     "net": "87.38",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0019"
+    },
+    {
+     "id": "txn_0020",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "45.50",
+     "fee": "1.32",
+     "net": "44.18",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0020"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1010",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0021",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "700.00",
+     "fee": "20.30",
+     "net": "679.70",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0021"
+    },
+    {
+     "id": "txn_0022",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "85.00",
+     "fee": "2.46",
+     "net": "82.54",
+     "created": "2026-12-01T00:30:00Z",
+     "source": "ch_0022"
+    }
+   ]
+  },
+  {
+   "payout_id": "po_1011",
+   "currency": "USD",
+   "arrival_date": "2026-12-02",
+   "transactions": [
+    {
+     "id": "txn_0023",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "1200.00",
+     "fee": "36.00",
+     "net": "1164.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0023"
+    },
+    {
+     "id": "txn_0024",
+     "type": "charge",
+     "reporting_category": "charge",
+     "amount": "800.00",
+     "fee": "24.00",
+     "net": "776.00",
+     "created": "2026-11-29T14:00:00Z",
+     "source": "ch_0024"
+    }
+   ]
+  }
+ ],
+ "gl_lines": [
+  {
+   "journal_id": "JE-po_1001",
+   "payout_ref": "po_1001",
+   "component": "sales",
+   "amount": "400.00"
+  },
+  {
+   "journal_id": "JE-po_1001",
+   "payout_ref": "po_1001",
+   "component": "fees",
+   "amount": "11.60"
+  },
+  {
+   "journal_id": "JE-po_1002",
+   "payout_ref": "po_1002",
+   "component": "sales",
+   "amount": "399.96"
+  },
+  {
+   "journal_id": "JE-po_1002",
+   "payout_ref": "po_1002",
+   "component": "fees",
+   "amount": "11.60"
+  },
+  {
+   "journal_id": "JE-po_1003",
+   "payout_ref": "po_1003",
+   "component": "sales",
+   "amount": "8000.00"
+  },
+  {
+   "journal_id": "JE-po_1003",
+   "payout_ref": "po_1003",
+   "component": "fees",
+   "amount": "232.00"
+  },
+  {
+   "journal_id": "JE-po_1004",
+   "payout_ref": "po_1004",
+   "component": "sales",
+   "amount": "600.00"
+  },
+  {
+   "journal_id": "JE-po_1004",
+   "payout_ref": "po_1004",
+   "component": "fees",
+   "amount": "30.45"
+  },
+  {
+   "journal_id": "JE-po_1005",
+   "payout_ref": "po_1005",
+   "component": "sales",
+   "amount": "300.00"
+  },
+  {
+   "journal_id": "JE-po_1005",
+   "payout_ref": "po_1005",
+   "component": "fees",
+   "amount": "8.70"
+  },
+  {
+   "journal_id": "JE-po_1006",
+   "payout_ref": "po_1006",
+   "component": "sales",
+   "amount": "640.00"
+  },
+  {
+   "journal_id": "JE-po_1006",
+   "payout_ref": "po_1006",
+   "component": "fees",
+   "amount": "18.56"
+  },
+  {
+   "journal_id": "JE-po_1006",
+   "payout_ref": "po_1006",
+   "component": "refunds",
+   "amount": "-300.00"
+  },
+  {
+   "journal_id": "JE-po_1007",
+   "payout_ref": "po_1007",
+   "component": "sales",
+   "amount": "750.00"
+  },
+  {
+   "journal_id": "JE-po_1007",
+   "payout_ref": "po_1007",
+   "component": "fees",
+   "amount": "58.00"
+  },
+  {
+   "journal_id": "JE-po_1008",
+   "payout_ref": "po_1008",
+   "component": "sales",
+   "amount": "300000.00"
+  },
+  {
+   "journal_id": "JE-po_1008",
+   "payout_ref": "po_1008",
+   "component": "fees",
+   "amount": "8700.00"
+  },
+  {
+   "journal_id": "JE-po_1009",
+   "payout_ref": "po_1009",
+   "component": "sales",
+   "amount": "135.47"
+  },
+  {
+   "journal_id": "JE-po_1009",
+   "payout_ref": "po_1009",
+   "component": "fees",
+   "amount": "3.93"
+  },
+  {
+   "journal_id": "JE-po_1010",
+   "payout_ref": "po_1010",
+   "component": "sales",
+   "amount": "700.00"
+  },
+  {
+   "journal_id": "JE-po_1010",
+   "payout_ref": "po_1010",
+   "component": "fees",
+   "amount": "22.76"
+  },
+  {
+   "journal_id": "JE-po_1011",
+   "payout_ref": "po_1011",
+   "component": "sales",
+   "amount": "2000.00"
+  },
+  {
+   "journal_id": "JE-po_1011",
+   "payout_ref": "po_1011",
+   "component": "fees",
+   "amount": "58.00"
+  }
+ ],
+ "return_scans": [
+  {
+   "rma_id": "RMA-77812",
+   "charge_or_order": "ch_9002",
+   "scanned_at": "2026-11-28T09:12:00Z",
+   "warehouse": "DC-RENO"
+  }
+ ]
+}

@@ -1,0 +1,50 @@
+{
+  "tenant_id": "tnt_omni_apparel_01",
+  "version": 1,
+  "price_increment": "0.01",
+  "fail_mode": "closed",
+  "tools": {
+    "commerce.publish_promotion": {
+      "max_level": "L3",
+      "l2_approvers": ["merchandising_director@example.com"]
+    }
+  },
+  "policies": [
+    {
+      "policy_id": "POL-RTL-PROMO-MARGIN-18",
+      "type": "promo_margin_floor",
+      "object": "PromotionPublish",
+      "rule_name": "Promotion net contribution margin floor (18%)",
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "scope": {},
+      "params": {"min_net_margin_pct": 18},
+      "approvers": ["brand_cfo@example.com"],
+      "explanation": "After landed cost, FX and channel commission, every SKU in a promotion must keep at least 18% net contribution margin. Below that, the brand CFO must approve."
+    },
+    {
+      "policy_id": "POL-RTL-MAP-01",
+      "type": "map_floor",
+      "object": "PromotionPublish",
+      "rule_name": "Minimum Advertised Price agreements",
+      "severity": "HARD_BLOCK",
+      "scope": {},
+      "params": {},
+      "approvers": [],
+      "explanation": "No promotion may advertise a SKU below a Minimum Advertised Price we have agreed with a wholesale partner or sister brand."
+    },
+    {
+      "policy_id": "POL-RTL-SETTLE-AUTOCLEAR-500",
+      "type": "settlement_auto_clear",
+      "object": "SettlementVariance",
+      "rule_name": "Auto-clear small benign settlement variances (< $500)",
+      "severity": "BLOCK_WITH_OVERRIDE",
+      "scope": {},
+      "params": {
+        "max_auto_clear_usd": 500,
+        "auto_clear_causes": ["fx_rounding", "fee_rate_shift", "timing_cutoff"]
+      },
+      "approvers": ["controller@example.com"],
+      "explanation": "Settlement variances under $500 caused by FX rounding, gateway fee rate changes or timing cutoffs are cleared by journal automatically. Chargebacks, refunds without a return scan and anything unexplained go to the controller."
+    }
+  ]
+}

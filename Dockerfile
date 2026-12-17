@@ -8,5 +8,8 @@ COPY src ./src
 COPY policies ./policies
 COPY migrations ./migrations
 RUN uv sync --frozen --no-dev
+RUN useradd --uid 10001 --no-create-home uecp && mkdir -p /var/lib/uecp && chown uecp /var/lib/uecp
+USER 10001
 EXPOSE 8443
-CMD ["uv", "run", "--no-sync", "uvicorn", "uecp.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8443"]
+# uecp-serve: TLS 1.3 (mutual when UECP_TLS_REQUIRE_CLIENT_CERT=true) if UECP_TLS_CERT is set.
+CMD ["/app/.venv/bin/uecp-serve", "--host", "0.0.0.0", "--port", "8443"]

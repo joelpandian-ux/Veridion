@@ -155,7 +155,12 @@ def test_mcp_protocol_round_trip(api: TestClient) -> None:
             return sorted(t.name for t in listed.tools), res.structured_content
 
     names, result = asyncio.run(run())
-    assert names == ["check_approval", "crm_commit_quote", "erp_create_intercompany_sto"]
+    assert names == [
+        "check_approval",
+        "commerce_publish_promotion",
+        "crm_commit_quote",
+        "erp_create_intercompany_sto",
+    ]
     assert result["status"] == "committed"
     assert len(sandbox.writes) == 1
 

@@ -1,0 +1,31 @@
+{{- if and (eq .Values.role "edge") .Values.edge.networkPolicy.enabled }}
+# Edge: nothing from outside the cluster can reach it, and it reaches out only
+# to DNS, the control plane on 443 and explicitly listed systems.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "uecp.fullname" . }}
+  labels: {{- include "uecp.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "uecp.selector" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8443, protocol: TCP }]
+      from:
+        - podSelector: {}
+        {{- range .Values.edge.networkPolicy.allowedIngressNamespaces }}
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ . }} }
+        {{- end }}
+  egress:
+    - ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - ports: [{ port: 443, protocol: TCP }]
+      to:
+        {{- range .Values.edge.networkPolicy.controlPlaneCidrs }}
+        - ipBlock: { cidr: {{ . }} }
+        {{- end }}
+    {{- with .Values.edge.networkPolicy.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

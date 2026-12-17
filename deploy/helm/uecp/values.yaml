@@ -1,0 +1,90 @@
+# role: "control" (central service) or "edge" (inside the customer network).
+role: control
+
+image:
+  repository: ghcr.io/joelpandian-ux/veridion
+  tag: ""            # defaults to the chart appVersion
+  pullPolicy: IfNotPresent
+
+opa:
+  image: openpolicyagent/opa:1.23.2-static
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+replicaCount: 2
+workers: 2
+resources:
+  requests: { cpu: 200m, memory: 256Mi }
+  limits: { memory: 1Gi }
+
+service:
+  type: ClusterIP
+  port: 443
+
+# Mutual TLS 1.3. The secret holds tls.crt, tls.key and ca.crt (cert-manager
+# Certificate secrets have exactly these keys). On the control plane, ca.crt is
+# the CA that signs edge client certificates; on an edge it is the CA that
+# signs the control plane's server certificate.
+tls:
+  enabled: true
+  secretName: uecp-tls
+  requireClientCert: true   # control plane listener only
+
+# Existing secrets (create them with your secret manager; never in values).
+secrets:
+  # Keys: auth-secret (JWT signing, >= 32 bytes), database-url (on an edge,
+  # point it at a local Postgres so the audit chain survives restarts),
+  # policy-signing-key (control only, Ed25519 PEM), edge-client-secret (edge only),
+  # slack-bot-token / slack-signing-secret (optional).
+  name: uecp-secrets
+
+env: {}              # extra plain environment variables
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}    # e.g. eks.amazonaws.com/role-arn for KMS / S3 via IRSA
+
+# Tokenization keys from the customer's KMS. Wrapped data keys are not secret
+# on their own (only the KMS can unwrap them).
+tokenization:
+  kmsUri: ""          # aws-kms://arn:..., vault-transit://host/transit/key, azure-kv://vault/key/ver
+  wrappedKeys: ""     # v1:<base64>,v2:<base64>  (last one is current)
+
+# Sealed audit archive (control plane).
+archive:
+  uri: ""             # s3://bucket/prefix (bucket must have Object Lock enabled)
+  lockMode: COMPLIANCE
+  retentionDays: 2555
+  sealEverySeconds: 300
+  tenants: []
+
+control:
+  corsOrigins: "https://console.example.com"
+  oidcIssuers: ""     # JSON list, see README
+
+edge:
+  tenantId: ""
+  edgeId: ""
+  controlPlaneUrl: ""          # https://uecp.example.com (outbound 443 only)
+  clientId: ""
+  controlPlanePublicKey: ""    # pinned Ed25519 PEM of the control plane's policy signer
+  syncSeconds: 60
+  persistence:
+    size: 1Gi
+    storageClass: ""
+  # Egress-only: the edge accepts traffic from in-cluster callers (ERP user
+  # exits, agents) and talks out only to DNS, the control plane and the
+  # systems listed here.
+  networkPolicy:
+    enabled: true
+    controlPlaneCidrs: ["0.0.0.0/0"]   # narrow to the control plane's egress IPs
+    allowedIngressNamespaces: []        # namespaces whose pods may call the edge
+    extraEgress: []                     # e.g. ERP/CRM endpoints for discovery
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
