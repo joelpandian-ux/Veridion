@@ -38,6 +38,8 @@ from uecp.connectors import (
 from uecp.connectors.adapters.csv_file import CsvConnector
 from uecp.connectors.adapters.odoo import OdooConnector
 from uecp.connectors.adapters.salesforce import SalesforceConnector
+from uecp.connectors.adapters.shopify import ShopifyConnector
+from uecp.connectors.adapters.stripe import StripeConnector
 from uecp.connectors.automap import ClaudeMapper, draft_spec, merge, suggest_rules
 from uecp.discovery import build_report
 from uecp.discovery.runs import DiscoveryRun, RunRepository
@@ -75,7 +77,20 @@ class OdooSource(BaseModel):
     children: dict[str, str] | None = None
 
 
-Source = CsvSource | SalesforceSource | OdooSource
+class ShopifySource(BaseModel):
+    kind: Literal["shopify"]
+    shop_domain: str  # your-store.myshopify.com
+    access_token: str = Field(repr=False)  # Admin API token with read scopes only
+    api_version: str = "2025-10"
+
+
+class StripeSource(BaseModel):
+    kind: Literal["stripe"]
+    api_key: str = Field(repr=False)  # restricted read-only key (rk_...)
+    stripe_account: str | None = None  # Connect: read a connected account
+
+
+Source = CsvSource | SalesforceSource | OdooSource | ShopifySource | StripeSource
 
 
 class SuggestRequest(BaseModel):
@@ -132,6 +147,18 @@ def _connector(source: Source, request: Request) -> Any:
         if len(raw) > MAX_CSV_BYTES:
             raise HTTPException(413, "CSV is larger than 20 MB")
         return CsvConnector(raw.decode("utf-8-sig"))
+    http = getattr(request.app.state, "connector_http", None)
+    try:
+        if isinstance(source, ShopifySource):
+            _check_host(f"https://{source.shop_domain}", request)
+            return ShopifyConnector(
+                source.shop_domain, source.access_token, source.api_version, http=http
+            )
+        if isinstance(source, StripeSource):
+            # Fixed host (api.stripe.com), so no host allowlist check is needed.
+            return StripeConnector(source.api_key, http=http, stripe_account=source.stripe_account)
+    except ConnectorError as exc:
+        raise HTTPException(422, str(exc)) from exc
     if isinstance(source, SalesforceSource):
         _check_host(source.instance_url, request)
         return SalesforceConnector(
@@ -148,6 +175,12 @@ def _describe(source: Source, source_object: str, conn: Any) -> dict[str, Any]:
         out["filename"] = source.filename
     elif isinstance(source, SalesforceSource):
         out["instance"] = urlparse(source.instance_url).hostname
+    elif isinstance(source, ShopifySource):
+        out["instance"] = source.shop_domain
+    elif isinstance(source, StripeSource):
+        out["instance"] = "api.stripe.com"
+        if source.stripe_account:
+            out["account"] = source.stripe_account
     else:
         out["instance"] = urlparse(source.url).hostname
         out["db"] = source.db

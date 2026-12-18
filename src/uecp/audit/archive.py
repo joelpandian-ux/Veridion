@@ -31,7 +31,7 @@ from urllib.parse import urlparse
 
 from uecp.audit.export import verify_segment
 from uecp.audit.vault import GENESIS_HASH, AuditVault, merkle_root
-from uecp.compiler.signing import PolicySigner, verify
+from uecp.compiler.signing import TenantSigners, verify
 
 SEGMENT_FORMAT = "uecp.audit-segment.v1"
 DEFAULT_RETENTION = timedelta(days=7 * 365)  # SOX-style seven years
@@ -100,7 +100,7 @@ class S3ObjectLockSink:
         if mode not in ("COMPLIANCE", "GOVERNANCE"):
             raise ArchiveError("Object Lock mode must be COMPLIANCE or GOVERNANCE")
         if client is None:
-            import boto3  # type: ignore[import-not-found]  # optional, only for S3 archives
+            import boto3  # type: ignore[import-untyped]  # S3 archive sink
 
             client = boto3.client("s3")
         self.s3 = client
@@ -172,7 +172,7 @@ class AuditArchiver:
     def __init__(
         self,
         vault: AuditVault,
-        signer: PolicySigner,
+        signer: TenantSigners,
         sink: ArchiveSink,
         retention: timedelta = DEFAULT_RETENTION,
         max_entries: int = 5000,
@@ -224,7 +224,7 @@ class AuditArchiver:
             body = json.dumps(
                 {
                     "manifest": manifest,
-                    "signature": self.signer.sign(manifest),
+                    "signature": self.signer.for_tenant(tenant_id).sign(manifest),
                     "entries": [e.to_dict() for e in window],
                 },
                 sort_keys=True,

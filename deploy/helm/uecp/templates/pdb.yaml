@@ -1,0 +1,11 @@
+{{- if and (ne .Values.role "edge") .Values.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "uecp.fullname" . }}
+  labels: {{- include "uecp.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels: {{- include "uecp.selector" . | nindent 6 }}
+{{- end }}

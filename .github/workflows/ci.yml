@@ -25,8 +25,8 @@ jobs:
       OPA_VERSION: v1.23.2
       UECP_TEST_DATABASE_URL: postgresql://uecp:uecp@localhost:5432/uecp
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
       - name: Install OPA
@@ -49,6 +49,8 @@ jobs:
         run: uv run python scripts/export_schemas.py --check
       - name: Tests
         run: uv run pytest -q
+      - name: Audit Python dependencies for known vulnerabilities
+        run: uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt && uvx pip-audit==2.9.0 -r /tmp/req.txt --strict
 
   load:
     # NFR-01: p95 under 250 ms for evaluate / tool-intercept, against Postgres,
@@ -71,8 +73,8 @@ jobs:
       UECP_DEV_LOGIN: "true"
       UECP_AUTH_SECRET: ci-load-test-secret-ci-load-test-secret
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           python-version: "3.12"
       - name: Install OPA
@@ -98,7 +100,7 @@ jobs:
       - name: Stop background services
         if: always()
         run: pkill -f "uvicorn uecp" || true; pkill -f "opa run" || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: load-report
@@ -111,8 +113,8 @@ jobs:
       run:
         working-directory: console
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -120,12 +122,14 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm run build
+      - name: Audit production npm dependencies
+        run: npm audit --omit=dev --audit-level=high
 
   helm:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: v3.16.3
       - name: Lint and render both roles
@@ -134,3 +138,28 @@ jobs:
           helm lint deploy/helm/uecp -f deploy/helm/uecp/values-edge.example.yaml
           helm template t deploy/helm/uecp -f deploy/helm/uecp/values-control.example.yaml > /dev/null
           helm template t deploy/helm/uecp -f deploy/helm/uecp/values-edge.example.yaml > /dev/null
+          helm template t deploy/helm/uecp -f deploy/helm/uecp/values-control.example.yaml --set autoscaling.enabled=true | grep -q HorizontalPodAutoscaler
+
+  images:
+    # Build both images (not pushed) so Dockerfile changes are checked on every PR.
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { name: veridion, context: ., file: Dockerfile }
+          - { name: veridion-console, context: console, file: console/Dockerfile }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          load: true
+          tags: ci/${{ matrix.name }}:test
+      - name: Runs as non-root and has boto3 (API)
+        run: |
+          test "$(docker run --rm --entrypoint id ci/${{ matrix.name }}:test -u)" = "10001"
+          if [ "${{ matrix.name }}" = veridion ]; then
+            docker run --rm --entrypoint /app/.venv/bin/python ci/veridion:test -c "import boto3"
+          fi

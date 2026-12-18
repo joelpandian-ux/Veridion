@@ -27,7 +27,7 @@ from uecp.audit.vault import (
     sha256_hex,
     verify_chain,
 )
-from uecp.compiler.signing import PolicySigner, verify
+from uecp.compiler.signing import Signer, verify
 
 EXPORT_FORMAT = "uecp.audit-export.v1"
 
@@ -62,7 +62,7 @@ def verify_segment(entries: list[dict[str, Any]], anchor_prev_hash: str) -> str 
 def build_export(
     tenant_id: str,
     chain: list[AuditEntry],
-    signer: PolicySigner,
+    signer: Signer,
     start: datetime,
     end: datetime,
     exported_by: str,

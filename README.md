@@ -5,7 +5,7 @@ CRM and finance tools that catches drift between what a company says its rules
 are, what its data shows, and what its people and AI agents actually execute.
 
 The product spec is the **Unified Enterprise Control Plane (UECP)**. Release
-0.1.0 covers all seven roadmap phases: the Quote-to-Margin Firewall, the AI
+0.2.0 covers all seven roadmap phases: the Quote-to-Margin Firewall, the AI
 agent gateway, the policy compiler, shadow-mode discovery, lineage and
 variance, the customer-hosted edge, and the Retail, Manufacturing and
 Healthcare packs. See [CHANGELOG.md](CHANGELOG.md) for what is in the release
@@ -167,12 +167,12 @@ Every call needs a bearer token (see ADR 004).
 
 - **People** use the console, which signs in with your identity provider
   (OIDC). Configure the API with `UECP_OIDC_ISSUERS` and the console with
-  `NEXT_PUBLIC_OIDC_AUTHORITY` / `NEXT_PUBLIC_OIDC_CLIENT_ID`.
+  `UECP_OIDC_AUTHORITY` / `UECP_OIDC_CLIENT_ID` (read at runtime).
 - **AI agents and systems** use OAuth2 client credentials: an admin creates a
   client in the console (*API clients*), and the agent exchanges its id and
   secret at `POST /oauth/token`.
 - **Local development**: run the API with `UECP_DEV_LOGIN=true` and the console
-  with `NEXT_PUBLIC_UECP_DEV_LOGIN=true` to pick an email and roles on the
+  with `UECP_DEV_LOGIN=true` to pick an email and roles on the
   sign-in page. Never enable this in production.
 
 | Role | Can |
@@ -204,7 +204,7 @@ Console (in another terminal):
 
 ```sh
 cd console && npm install
-NEXT_PUBLIC_UECP_DEV_LOGIN=true npm run dev   # http://localhost:3000
+UECP_DEV_LOGIN=true npm run dev   # http://localhost:3000
 ```
 
 Sign in as an `admin`, create an API client with the `agent` role under
@@ -390,9 +390,16 @@ includes the CDM worked example Q-904821 ($5,700 below the 22% floor).
 
 For live pulls, send a `salesforce` source (instance URL + access token of a
 read-only integration user) or an `odoo` source (URL, database, user,
-password) to `POST /v1/discovery/runs`. Credentials are used once and never
-stored. The API only connects to `https` hosts ending in
-`UECP_CONNECTOR_HOST_SUFFIXES` (default `salesforce.com,force.com,odoo.com`).
+password), a `shopify` source (`shop_domain` + Admin API token with read
+scopes only) or a `stripe` source (restricted read-only `rk_...` key) to
+`POST /v1/discovery/runs`. Credentials are used once and never stored. The API
+only connects to `https` hosts ending in `UECP_CONNECTOR_HOST_SUFFIXES`
+(default `salesforce.com,force.com,odoo.com,myshopify.com`); Stripe is always
+`api.stripe.com`.
+
+Settlement reconciliation can read payouts live from Stripe: send
+`"stripe": {"api_key": "rk_...", "payout_ids": ["po_..."]}` with your GL lines
+to `POST /v1/retail/settlements/reconcile`.
 CRMs rarely hold landed cost or receivables, so specs fill those from ERP
 lookup tables (`UECP_LOOKUP_DIR/<NAME>.json`, or inline `lookups` in the
 request). Fields listed in `privacy_guardrails.tokenize_fields` are replaced by
@@ -401,8 +408,10 @@ a keyed HMAC token (`UECP_TOKENIZATION_KEY`) before mapping.
 ## Edge deployment
 
 1. On the control plane, create an API client with the `edge` role
-   (console > API clients) and note the policy signer's public key
-   (`GET /v1/policies/signing-key`).
+   (console > API clients) and note the public key of the customer's own
+   policy-signing key (`GET /v1/policies/signing-key`, which shows
+   `customer_held: true`). Each customer holds its own signing key; see
+   `docs/deploy.md`.
 2. Issue certificates from your PKI (cert-manager, Vault PKI, AWS Private CA):
    a server certificate for the control plane and a client certificate per
    edge. For a local trial: `uv run python scripts/make_dev_certs.py certs/`.
@@ -427,3 +436,12 @@ On a 4-core dev container with Postgres 16: at 100-200 requests/s, p95 is
 10-13 ms end to end (server-side processing p95 about 6 ms). One worker
 process tops out around 140 requests/s, so run several workers per edge node.
 Database connections are pooled (`UECP_DB_POOL_MAX`, default 20 per worker).
+Each worker rate-limits each bearer token to `UECP_RATE_LIMIT_API_PER_MIN`
+(default 6000); raise it for load tests above 100 requests/s per worker.
+
+## License
+
+Proprietary. Copyright (c) 2026 joelpandian-ux. All rights reserved. See
+[LICENSE](LICENSE). The source is visible on GitHub for evaluation only; using,
+copying or deploying it needs a written agreement. Report security issues as
+described in [SECURITY.md](SECURITY.md).

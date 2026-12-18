@@ -24,12 +24,12 @@ from uecp.compiler import (
     ExtractionError,
     Extractor,
     PolicyDraft,
-    PolicySigner,
     compile_extraction,
     document_hash,
     document_text,
     vocabulary_for,
 )
+from uecp.compiler.signing import SignerRegistry
 from uecp.firewall import FirewallService
 from uecp.firewall.service import preview_policy_change
 from uecp.ids import prefixed
@@ -51,7 +51,7 @@ class ReviewRequest(BaseModel):
     note: str | None = None
 
 
-def _state(request: Request) -> tuple[FirewallService, Extractor, DraftRepository, PolicySigner]:
+def _state(request: Request) -> tuple[FirewallService, Extractor, DraftRepository, SignerRegistry]:
     s = request.app.state
     return s.firewall, s.extractor, s.drafts, s.signer
 
@@ -197,7 +197,8 @@ def review_draft(
         v = fw.policies.publish(p.tenant_id, d.policy_set, p.display, note)
     except (ValidationError, PolicyConflictError) as exc:
         raise HTTPException(422, str(exc)) from exc
-    signature = signer.sign(
+    tenant_signer = signer.for_tenant(p.tenant_id)
+    signature = tenant_signer.sign(
         {
             "tenant_id": p.tenant_id,
             "policy_set_version": v.version,
@@ -221,7 +222,7 @@ def review_draft(
             "subject": p.subject,
             "draft_id": draft_id,
             "signature": signature,
-            "public_key_pem": signer.public_key_pem,
+            "public_key_pem": tenant_signer.public_key_pem,
         },
     )
     return d.model_dump()
@@ -229,10 +230,13 @@ def review_draft(
 
 @router.get("/v1/policies/signing-key")
 def signing_key(p: Reader, request: Request) -> dict[str, Any]:
-    _, _, _, signer = _state(request)
+    _, _, _, registry = _state(request)
+    signer = registry.for_tenant(p.tenant_id)
     return {
         "key_id": signer.key_id,
         "alg": "Ed25519",
         "public_key_pem": signer.public_key_pem,
         "ephemeral": signer.ephemeral,
+        "customer_held": registry.has_tenant_key(p.tenant_id),
+        "source": getattr(signer, "source", "pem"),
     }

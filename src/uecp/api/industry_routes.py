@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from uecp.api.auth import Decider, Reader
 from uecp.audit.vault import verify_chain
+from uecp.compiler.signing import SignerRegistry, SigningKeyError
 from uecp.config import REPO_ROOT, Settings
 from uecp.firewall import FirewallService
 from uecp.firewall.mcp import McpGateway, PatientSyncArgs
@@ -166,6 +167,19 @@ def phi_redact(body: dict[str, Any], p: Reader, request: Request) -> dict[str, A
 
 
 # ---------------------------------------------------------------- compliance
+def _signing_control(registry: SignerRegistry, tenant_id: str) -> tuple[str, str]:
+    """UECP-AUD-03: policies must be signed with the customer's own managed key."""
+    try:
+        signer = registry.for_tenant(tenant_id)
+    except SigningKeyError as exc:
+        return "fail", str(exc)
+    if signer.ephemeral:
+        return "fail", "UECP_POLICY_SIGNING_KEY not set (throwaway key)"
+    if registry.has_tenant_key(tenant_id):
+        return "pass", f"customer-held Ed25519 key ({getattr(signer, 'source', 'pem')})"
+    return "pass", "Ed25519 key from UECP_POLICY_SIGNING_KEY"
+
+
 def _control(
     cid: str, title: str, soc2: list[str], iso: list[str], status: str, evidence: str
 ) -> dict[str, Any]:
@@ -198,7 +212,9 @@ def compliance_evidence(p: Reader, request: Request) -> dict[str, Any]:
     if archiver is not None:
         from uecp.audit.archive import verify_archive
 
-        rep = verify_archive(archiver.sink, p.tenant_id, archiver.signer.public_key_pem)
+        rep = verify_archive(
+            archiver.sink, p.tenant_id, archiver.signer.for_tenant(p.tenant_id).public_key_pem
+        )
         unsealed = (entries[-1].seq if entries else 0) - rep["sealed_through_seq"]
         ok = rep.get("intact", False)
         archive_status = "pass" if ok else "fail"
@@ -230,10 +246,7 @@ def compliance_evidence(p: Reader, request: Request) -> dict[str, Any]:
             "Policy versions signed with a managed key",
             ["CC8.1"],
             ["A.8.32"],
-            "fail" if state.signer.ephemeral else "pass",
-            "UECP_POLICY_SIGNING_KEY not set (throwaway key)"
-            if state.signer.ephemeral
-            else "Ed25519 key from UECP_POLICY_SIGNING_KEY",
+            *_signing_control(state.signer, p.tenant_id),
         ),
         _control(
             "UECP-IAM-01",

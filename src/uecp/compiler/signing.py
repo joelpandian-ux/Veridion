@@ -5,6 +5,19 @@ published version's content hash. Edge nodes (Phase 5) verify the signature
 before enforcing a bundle, so a policy can only take effect if it went
 through review. Set UECP_POLICY_SIGNING_KEY to a PEM (PKCS#8) Ed25519 private
 key; without one a throwaway key is generated per process (dev only).
+
+Customer-held keys: each customer owns the key that signs its policies, audit
+exports and archive manifests, never Veridion. On a multi-tenant control plane
+set UECP_TENANT_SIGNING_KEYS to a JSON object mapping tenant id to either
+
+* ``vault-transit://<host>[:port]/<mount>/<key>`` - the customer's own Vault
+  signs (transit ``ed25519`` key); the private key never leaves their Vault.
+  The token comes from ``UECP_VAULT_TOKEN_<TENANT>`` (tenant upper-cased,
+  non-alphanumerics as ``_``) or ``VAULT_TOKEN``.
+* a PEM Ed25519 private key the customer handed over (single-tenant installs).
+
+With UECP_ENVIRONMENT=production a control plane refuses to sign for a tenant
+that has no key of its own (see ``SignerRegistry.for_tenant``).
 """
 
 from __future__ import annotations
@@ -12,8 +25,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import Any
+import os
+import re
+from collections.abc import Mapping
+from typing import Any, Protocol
+from urllib.parse import urlparse
 
+import httpx
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
@@ -24,6 +42,31 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 def _canonical(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str).encode()
+
+
+class Signer(Protocol):
+    key_id: str
+    public_key_pem: str
+    ephemeral: bool
+
+    def sign(self, payload: dict[str, Any]) -> dict[str, Any]: ...
+
+
+class TenantSigners(Protocol):
+    """Anything that hands out the signer for a tenant (PolicySigner or SignerRegistry)."""
+
+    @property
+    def ephemeral(self) -> bool: ...
+
+    def for_tenant(self, tenant_id: str) -> Signer: ...
+
+
+class SigningKeyError(RuntimeError):
+    """No usable signing key for a tenant."""
+
+
+def _key_id(public_pem: bytes) -> str:
+    return "ed25519:" + hashlib.sha256(public_pem).hexdigest()[:16]
 
 
 class PolicySigner:
@@ -41,7 +84,12 @@ class PolicySigner:
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
         )
         self.public_key_pem = pub.decode()
-        self.key_id = "ed25519:" + hashlib.sha256(pub).hexdigest()[:16]
+        self.key_id = _key_id(pub)
+        self.source = "ephemeral" if self.ephemeral else "pem"
+
+    def for_tenant(self, tenant_id: str) -> PolicySigner:
+        """A single signer serves every tenant (standalone installs and tests)."""
+        return self
 
     def sign(self, payload: dict[str, Any]) -> dict[str, Any]:
         sig = self._key.sign(_canonical(payload))
@@ -53,12 +101,132 @@ class PolicySigner:
         }
 
 
+class VaultTransitSigner:
+    """Signs with an ``ed25519`` key in the customer's HashiCorp Vault (transit engine)."""
+
+    ephemeral = False
+    source = "vault-transit"
+
+    def __init__(self, uri: str, token: str, http: httpx.Client | None = None) -> None:
+        u = urlparse(uri)
+        mount, _, name = u.path.strip("/").rpartition("/")
+        if u.scheme != "vault-transit" or not u.netloc or not name:
+            raise SigningKeyError(f"bad Vault transit key URI {uri!r}")
+        self.base = f"https://{u.netloc}/v1/{mount or 'transit'}"
+        self.name = name
+        self.http = http or httpx.Client(timeout=10)
+        self.headers = {"X-Vault-Token": token}
+        r = self.http.get(f"{self.base}/keys/{name}", headers=self.headers)
+        if r.status_code != 200:
+            raise SigningKeyError(f"Vault transit key {name}: HTTP {r.status_code}")
+        data = r.json()["data"]
+        if data.get("type") != "ed25519":
+            raise SigningKeyError(f"Vault transit key {name} is {data.get('type')}, not ed25519")
+        latest = str(data["latest_version"])
+        raw = base64.b64decode(data["keys"][latest]["public_key"])
+        pub = Ed25519PublicKey.from_public_bytes(raw).public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+        self.public_key_pem = pub.decode()
+        self.key_id = _key_id(pub)
+
+    def sign(self, payload: dict[str, Any]) -> dict[str, Any]:
+        r = self.http.post(
+            f"{self.base}/sign/{self.name}",
+            headers=self.headers,
+            json={"input": base64.b64encode(_canonical(payload)).decode()},
+        )
+        if r.status_code != 200:
+            raise SigningKeyError(f"Vault transit sign: HTTP {r.status_code}")
+        vault_sig: str = r.json()["data"]["signature"]  # vault:v<N>:<base64>
+        return {
+            "alg": "Ed25519",
+            "key_id": self.key_id,
+            "signed": payload,
+            "signature": vault_sig.rsplit(":", 1)[-1],
+        }
+
+
+def tenant_env_suffix(tenant_id: str) -> str:
+    return re.sub(r"[^A-Za-z0-9]", "_", tenant_id).upper()
+
+
+def signer_from_ref(
+    ref: str, tenant_id: str, http: httpx.Client | None = None, env: Mapping[str, str] = os.environ
+) -> Signer:
+    if ref.startswith("vault-transit://"):
+        token = env.get(f"UECP_VAULT_TOKEN_{tenant_env_suffix(tenant_id)}") or env.get(
+            "VAULT_TOKEN"
+        )
+        if not token:
+            raise SigningKeyError(f"no Vault token for tenant {tenant_id}")
+        return VaultTransitSigner(ref, token, http)
+    if "PRIVATE KEY" in ref:
+        return PolicySigner(ref)
+    raise SigningKeyError(f"tenant {tenant_id}: signing key must be a vault-transit:// URI or PEM")
+
+
+class SignerRegistry:
+    """Picks the signing key for a tenant: the customer's own key, else the default.
+
+    ``require_tenant_keys`` (control plane in production) turns the fallback off,
+    so nothing is ever signed for a customer with a key Veridion holds.
+    """
+
+    def __init__(
+        self,
+        default: PolicySigner,
+        tenant_refs: Mapping[str, str] | None = None,
+        require_tenant_keys: bool = False,
+        http: httpx.Client | None = None,
+    ) -> None:
+        self.default = default
+        self.refs = dict(tenant_refs or {})
+        self.require_tenant_keys = require_tenant_keys
+        self.http = http
+        self._cache: dict[str, Signer] = {}
+
+    @property
+    def ephemeral(self) -> bool:
+        return self.default.ephemeral and not self.refs
+
+    def has_tenant_key(self, tenant_id: str) -> bool:
+        return tenant_id in self.refs
+
+    def for_tenant(self, tenant_id: str) -> Signer:
+        if tenant_id in self._cache:
+            return self._cache[tenant_id]
+        ref = self.refs.get(tenant_id)
+        if ref is None:
+            if self.require_tenant_keys:
+                raise SigningKeyError(
+                    f"tenant {tenant_id} has no customer-held signing key "
+                    "(add it to UECP_TENANT_SIGNING_KEYS)"
+                )
+            return self.default
+        signer = signer_from_ref(ref, tenant_id, self.http)
+        self._cache[tenant_id] = signer
+        return signer
+
+
+def split_pems(pems: str) -> list[str]:
+    """One or more PEM public keys in one string (key rotation: old and new pinned)."""
+    blocks = re.findall(r"-----BEGIN PUBLIC KEY-----.+?-----END PUBLIC KEY-----", pems, re.S)
+    return blocks or [pems]
+
+
 def verify(signature: dict[str, Any], public_key_pem: str) -> bool:
-    key = serialization.load_pem_public_key(public_key_pem.encode())
-    if not isinstance(key, Ed25519PublicKey):
-        return False
-    try:
-        key.verify(base64.b64decode(signature["signature"]), _canonical(signature["signed"]))
-    except (InvalidSignature, KeyError, ValueError):
-        return False
-    return True
+    """True if any of the PEM public keys in ``public_key_pem`` verifies the signature."""
+    for pem in split_pems(public_key_pem):
+        try:
+            key = serialization.load_pem_public_key(pem.encode())
+        except ValueError:
+            continue
+        if not isinstance(key, Ed25519PublicKey):
+            continue
+        try:
+            key.verify(base64.b64decode(signature["signature"]), _canonical(signature["signed"]))
+        except (InvalidSignature, KeyError, ValueError):
+            continue
+        return True
+    return False

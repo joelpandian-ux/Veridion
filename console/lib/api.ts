@@ -1,8 +1,9 @@
 // Thin client for the UECP edge API.
 
 import { getToken } from "./auth";
+import { runtimeConfig } from "./config";
 
-export const API_URL = process.env.NEXT_PUBLIC_UECP_API_URL ?? "http://localhost:8443";
+export const apiUrl = (): string => runtimeConfig().apiUrl;
 
 export class Unauthorized extends Error {}
 export class Forbidden extends Error {}
@@ -345,7 +346,7 @@ export interface Variance {
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getToken();
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -365,7 +366,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function requestText(path: string): Promise<string> {
   const token = getToken();
-  const res = await fetch(`${API_URL}${path}`, {
+  const res = await fetch(`${apiUrl()}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     cache: "no-store",
   });

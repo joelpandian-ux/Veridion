@@ -17,6 +17,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from uecp import __version__
 from uecp.api.archive_routes import build_archiver, start_sealing
@@ -35,6 +36,7 @@ from uecp.api.compiler_routes import router as compiler_router
 from uecp.api.discovery_routes import router as discovery_router
 from uecp.api.edge_routes import router as edge_router
 from uecp.api.industry_routes import router as industry_router
+from uecp.api.ratelimit import RateLimiter
 from uecp.api.retail_routes import router as retail_router
 from uecp.api.summaries import summarize
 from uecp.api.trace_routes import router as trace_router
@@ -53,6 +55,7 @@ from uecp.compiler import (
     PostgresDraftStore,
     RecordedExtractor,
 )
+from uecp.compiler.signing import SignerRegistry, SigningKeyError
 from uecp.config import Settings, production_problems
 from uecp.discovery.runs import (
     InMemoryRunStore,
@@ -263,6 +266,11 @@ def create_app(
             "refusing to start with UECP_ENVIRONMENT=production: " + "; ".join(problems)
         )
     app = FastAPI(title="Veridion UECP edge node", version=__version__)
+    # Added first so it runs inside CORS: a 429 still carries CORS headers.
+    app.add_middleware(
+        BaseHTTPMiddleware,
+        dispatch=RateLimiter(settings.rate_limit_token_per_min, settings.rate_limit_api_per_min),
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
@@ -290,7 +298,12 @@ def create_app(
     app.state.mcp = McpGateway(firewall, ReferenceStore(settings.reference_dir))
     app.state.extractor = extractor or build_extractor(settings)
     app.state.drafts = drafts
-    app.state.signer = PolicySigner(settings.policy_signing_key)
+    app.state.signer = SignerRegistry(
+        PolicySigner(settings.policy_signing_key),
+        settings.tenant_signing_keys,
+        # A production control plane never signs for a customer with a key it holds.
+        require_tenant_keys=settings.role == "control" and settings.environment == "production",
+    )
     if app.state.signer.ephemeral:
         log.warning("UECP_POLICY_SIGNING_KEY not set: policy signatures use a throwaway key")
     app.include_router(compiler_router)
@@ -317,6 +330,10 @@ def create_app(
     def _residency(request: Request, exc: ResidencyError) -> JSONResponse:
         # 421 Misdirected Request: the caller should use its tenant's regional endpoint.
         return JSONResponse({"detail": str(exc)}, status_code=421)
+
+    @app.exception_handler(SigningKeyError)
+    def _no_key(request: Request, exc: SigningKeyError) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
 
     @app.exception_handler(PermissionError)
     def _read_only(request: Request, exc: PermissionError) -> JSONResponse:

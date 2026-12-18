@@ -1,22 +1,23 @@
 FROM node:22-alpine AS build
 WORKDIR /app
-ARG NEXT_PUBLIC_UECP_API_URL=http://localhost:8443
-ARG NEXT_PUBLIC_UECP_DEV_LOGIN=false
-ARG NEXT_PUBLIC_OIDC_AUTHORITY=
-ARG NEXT_PUBLIC_OIDC_CLIENT_ID=
-ENV NEXT_PUBLIC_UECP_API_URL=$NEXT_PUBLIC_UECP_API_URL \
-    NEXT_PUBLIC_UECP_DEV_LOGIN=$NEXT_PUBLIC_UECP_DEV_LOGIN \
-    NEXT_PUBLIC_OIDC_AUTHORITY=$NEXT_PUBLIC_OIDC_AUTHORITY \
-    NEXT_PUBLIC_OIDC_CLIENT_ID=$NEXT_PUBLIC_OIDC_CLIENT_ID
+# Settings are read at runtime (UECP_API_URL, UECP_OIDC_AUTHORITY, UECP_OIDC_CLIENT_ID,
+# UECP_OIDC_SCOPE, UECP_DEV_LOGIN on the running container), so nothing
+# deployment-specific is baked into the image.
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
 FROM node:22-alpine
+LABEL org.opencontainers.image.source=https://github.com/joelpandian-ux/Veridion \
+      org.opencontainers.image.description="Veridion governance console" \
+      org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary
 WORKDIR /app
-ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
+ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
+RUN addgroup -g 10001 -S console && adduser -u 10001 -S -G console -H console
+COPY --from=build --chown=10001:10001 /app/.next/standalone ./
+COPY --from=build --chown=10001:10001 /app/.next/static ./.next/static
+USER 10001
 EXPOSE 3000
 CMD ["node", "server.js"]

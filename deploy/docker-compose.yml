@@ -57,10 +57,10 @@ services:
   console:
     build:
       context: ../console
-      args:
-        # Baked into the browser bundle at build time.
-        NEXT_PUBLIC_UECP_API_URL: http://localhost:8443
-        NEXT_PUBLIC_UECP_DEV_LOGIN: "true"
+    environment:
+      # Read by the console at runtime.
+      UECP_API_URL: http://localhost:8443
+      UECP_DEV_LOGIN: "true"
     ports: ["3000:3000"]
     depends_on: [edge]
 

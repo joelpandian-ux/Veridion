@@ -23,7 +23,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from uecp.compiler.signing import PolicySigner, verify
+from uecp.compiler.signing import Signer, verify
 from uecp.policy import PolicyRepository
 
 BUNDLE_FORMAT = "uecp.policy-bundle.v1"
@@ -76,7 +76,7 @@ def _content(fields: dict[str, Any]) -> str:
 def build_bundle(
     policies: PolicyRepository,
     rego_dir: Path,
-    signer: PolicySigner,
+    signer: Signer,
     tenant_id: str,
     max_offline: timedelta = MAX_OFFLINE,
     now: datetime | None = None,

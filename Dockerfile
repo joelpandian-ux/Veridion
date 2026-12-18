@@ -1,11 +1,11 @@
 FROM python:3.12-slim
 LABEL org.opencontainers.image.source=https://github.com/joelpandian-ux/Veridion \
       org.opencontainers.image.description="Veridion UECP API (policy firewall and agent gateway)" \
-      org.opencontainers.image.licenses=NOASSERTION
+      org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary
 RUN pip install --no-cache-dir uv==0.11.32
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
-COPY pyproject.toml uv.lock README.md ./
+COPY pyproject.toml uv.lock README.md LICENSE ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 COPY policies ./policies
