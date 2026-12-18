@@ -16,7 +16,11 @@ LABEL org.opencontainers.image.source=https://github.com/joelpandian-ux/Veridion
       org.opencontainers.image.vendor="JD Software Pvt Ltd"
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
-RUN addgroup -g 10001 -S console && adduser -u 10001 -S -G console -H console
+# The server needs only node: drop npm, npx and corepack (and their bundled
+# dependencies, which scanners flag) and pick up Alpine security fixes.
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+ && addgroup -g 10001 -S console && adduser -u 10001 -S -G console -H console
 COPY --from=build --chown=10001:10001 /app/.next/standalone ./
 COPY --from=build --chown=10001:10001 /app/.next/static ./.next/static
 USER 10001

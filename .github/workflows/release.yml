@@ -35,6 +35,7 @@ jobs:
       packages: write
       id-token: write   # keyless cosign signing
     strategy:
+      fail-fast: false   # report both images' scans, not just the first failure
       matrix:
         include:
           - { name: veridion, context: ., file: Dockerfile }

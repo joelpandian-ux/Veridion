@@ -141,9 +141,10 @@ jobs:
           helm template t deploy/helm/uecp -f deploy/helm/uecp/values-control.example.yaml --set autoscaling.enabled=true | grep -q HorizontalPodAutoscaler
 
   images:
-    # Build both images (not pushed) so Dockerfile changes are checked on every PR.
+    # Build and scan both images (not pushed) so problems show up on the PR, not at release.
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { name: veridion, context: ., file: Dockerfile }
@@ -157,6 +158,14 @@ jobs:
           file: ${{ matrix.file }}
           load: true
           tags: ci/${{ matrix.name }}:test
+      - name: Scan for known vulnerabilities (same gate as the release)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ci/${{ matrix.name }}:test
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
       - name: Runs as non-root and has boto3 (API)
         run: |
           test "$(docker run --rm --entrypoint id ci/${{ matrix.name }}:test -u)" = "10001"
