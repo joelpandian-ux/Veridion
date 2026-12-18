@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "license": "UNLICENSED",
+  "author": "JD Software Pvt Ltd",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

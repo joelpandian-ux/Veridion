@@ -41,8 +41,9 @@ documentation review.
 
 ### Changed
 
-- The code is under a proprietary license (`LICENSE`); images are labelled
-  `LicenseRef-Veridion-Proprietary`.
+- The code is under a proprietary license (`LICENSE`), copyright JD Software
+  Pvt Ltd; images are labelled `LicenseRef-Veridion-Proprietary` with vendor
+  JD Software Pvt Ltd.
 
 ## [0.1.0] - 2026-12-17
 

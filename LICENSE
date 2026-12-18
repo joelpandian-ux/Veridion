@@ -1,10 +1,10 @@
 Veridion Proprietary License
 
-Copyright (c) 2026 joelpandian-ux. All rights reserved.
+Copyright (c) 2026 JD Software Pvt Ltd. All rights reserved.
 
 This software and its source code, documentation, container images, Helm
 charts and other materials (the "Software") are proprietary and confidential
-to the copyright holder.
+to JD Software Pvt Ltd (the "copyright holder").
 
 1. No license is granted. The Software is made visible in a public repository
    for evaluation and review only. Viewing it does not grant any right to use,
@@ -35,5 +35,5 @@ Contributions. By submitting a contribution (for example a pull request), you
 agree that the copyright holder may use, modify and license it as part of the
 Software under any terms, including this one.
 
-For licensing enquiries, contact the copyright holder through the repository
+For licensing enquiries, contact JD Software Pvt Ltd through the repository
 on GitHub: https://github.com/joelpandian-ux/Veridion

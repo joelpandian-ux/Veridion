@@ -5,6 +5,7 @@ description = "Veridion / Unified Enterprise Control Plane: cross-system policy 
 readme = "README.md"
 license = "LicenseRef-Veridion-Proprietary"
 license-files = ["LICENSE"]
+authors = [{ name = "JD Software Pvt Ltd" }]
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",
