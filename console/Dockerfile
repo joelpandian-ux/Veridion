@@ -12,7 +12,8 @@ RUN npm run build
 FROM node:22-alpine
 LABEL org.opencontainers.image.source=https://github.com/joelpandian-ux/Veridion \
       org.opencontainers.image.description="Veridion governance console" \
-      org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary
+      org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary \
+      org.opencontainers.image.vendor="JD Software Pvt Ltd"
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0 NEXT_TELEMETRY_DISABLED=1
 RUN addgroup -g 10001 -S console && adduser -u 10001 -S -G console -H console

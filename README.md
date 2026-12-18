@@ -441,7 +441,7 @@ Each worker rate-limits each bearer token to `UECP_RATE_LIMIT_API_PER_MIN`
 
 ## License
 
-Proprietary. Copyright (c) 2026 joelpandian-ux. All rights reserved. See
+Proprietary. Copyright (c) 2026 JD Software Pvt Ltd. All rights reserved. See
 [LICENSE](LICENSE). The source is visible on GitHub for evaluation only; using,
 copying or deploying it needs a written agreement. Report security issues as
 described in [SECURITY.md](SECURITY.md).

@@ -1,7 +1,8 @@
 FROM python:3.12-slim
 LABEL org.opencontainers.image.source=https://github.com/joelpandian-ux/Veridion \
       org.opencontainers.image.description="Veridion UECP API (policy firewall and agent gateway)" \
-      org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary
+      org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary \
+      org.opencontainers.image.vendor="JD Software Pvt Ltd"
 RUN pip install --no-cache-dir uv==0.11.32
 WORKDIR /app
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
