@@ -1,4 +1,4 @@
-FROM node:22-alpine AS build
+FROM node:25-alpine AS build
 WORKDIR /app
 # Settings are read at runtime (UECP_API_URL, UECP_OIDC_AUTHORITY, UECP_OIDC_CLIENT_ID,
 # UECP_OIDC_SCOPE, UECP_DEV_LOGIN on the running container), so nothing
@@ -9,7 +9,7 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine
+FROM node:25-alpine
 LABEL org.opencontainers.image.source=https://github.com/joelpandian-ux/Veridion \
       org.opencontainers.image.description="Veridion governance console" \
       org.opencontainers.image.licenses=LicenseRef-Veridion-Proprietary \
