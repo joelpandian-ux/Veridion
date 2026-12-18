@@ -1,8 +1,9 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-18
 
-Fixes for the gaps found in the v0.1.0 documentation review.
+Security and deployment hardening: fixes for the gaps found in the v0.1.0
+documentation review.
 
 ### Security
 
