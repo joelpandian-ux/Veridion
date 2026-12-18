@@ -171,4 +171,7 @@ jobs:
           test "$(docker run --rm --entrypoint id ci/${{ matrix.name }}:test -u)" = "10001"
           if [ "${{ matrix.name }}" = veridion ]; then
             docker run --rm --entrypoint /app/.venv/bin/python ci/veridion:test -c "import boto3"
+            docker run --rm --entrypoint /app/.venv/bin/python ci/veridion:test -c \
+              "from uecp.config import REPO_ROOT; assert (REPO_ROOT / 'policies' / 'uecp').is_dir(); import uecp.api.app"
+            ! docker run --rm --entrypoint sh ci/veridion:test -c "command -v uv"
           fi
