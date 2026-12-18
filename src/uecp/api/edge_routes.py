@@ -48,7 +48,10 @@ def edge_bundle(p: EdgeNode, request: Request) -> dict[str, Any]:
     fw = _fw(request)
     try:
         b = build_bundle(
-            fw.policies, request.app.state.rego_dir, request.app.state.signer, p.tenant_id
+            fw.policies,
+            request.app.state.rego_dir,
+            request.app.state.signer.for_tenant(p.tenant_id),
+            p.tenant_id,
         )
     except KeyError as exc:
         raise HTTPException(404, f"no policy set for tenant {p.tenant_id}") from exc

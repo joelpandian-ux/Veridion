@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { api } from "@/lib/api";
-import { DEV_LOGIN, oidcManager, setToken } from "@/lib/auth";
+import { devLogin, oidcManager, setToken } from "@/lib/auth";
 
 const ROLE_CHOICES = [
   ["admin", "Admin (everything except acting as an agent)"],
@@ -14,6 +14,7 @@ const ROLE_CHOICES = [
 
 export default function Login() {
   const sso = oidcManager();
+  const DEV_LOGIN = devLogin();
   const [email, setEmail] = useState("you@example.com");
   const [tenant, setTenant] = useState("tnt_global_mfg_retail_01");
   const [roles, setRoles] = useState<string[]>(["admin"]);
@@ -79,8 +80,8 @@ export default function Login() {
 
       {!sso && !DEV_LOGIN ? (
         <div className="error">
-          No sign-in method is configured. Set NEXT_PUBLIC_OIDC_AUTHORITY and NEXT_PUBLIC_OIDC_CLIENT_ID
-          (or NEXT_PUBLIC_UECP_DEV_LOGIN=true for local development).
+          No sign-in method is configured. Set UECP_OIDC_AUTHORITY and UECP_OIDC_CLIENT_ID on the
+          console (or UECP_DEV_LOGIN=true for local development).
         </div>
       ) : null}
     </div>

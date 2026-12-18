@@ -14,7 +14,11 @@ metadata:
   name: {{ include "uecp.fullname" . }}
   labels: {{- include "uecp.labels" . | nindent 4 }}
 spec:
-  replicas: {{ if $edge }}1{{ else }}{{ .Values.replicaCount }}{{ end }}
+  {{- if $edge }}
+  replicas: 1
+  {{- else if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
   {{- if $edge }}
   strategy:
     type: Recreate   # the bundle cache volume is ReadWriteOnce
@@ -58,6 +62,14 @@ spec:
             - { name: WEB_CONCURRENCY, value: {{ if $edge }}"1"{{ else }}{{ .Values.workers | quote }}{{ end }} }
             {{- include "uecp.secretEnv" (dict "env" "UECP_AUTH_SECRET" "secret" .Values.secrets.name "key" "auth-secret") | nindent 12 }}
             {{- include "uecp.secretEnv" (dict "env" "UECP_DATABASE_URL" "secret" .Values.secrets.name "key" "database-url" "optional" true) | nindent 12 }}
+            # Customer KMS credentials (tokenization keys, customer-held signing keys).
+            {{- include "uecp.secretEnv" (dict "env" "VAULT_TOKEN" "secret" .Values.secrets.name "key" "vault-token" "optional" true) | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "AZURE_ACCESS_TOKEN" "secret" .Values.secrets.name "key" "azure-access-token" "optional" true) | nindent 12 }}
+            {{- with .Values.region }}
+            - { name: UECP_REGION, value: {{ . | quote }} }
+            {{- end }}
+            - { name: UECP_RATE_LIMIT_TOKEN_PER_MIN, value: {{ .Values.rateLimits.tokenPerMinute | quote }} }
+            - { name: UECP_RATE_LIMIT_API_PER_MIN, value: {{ .Values.rateLimits.apiPerMinute | quote }} }
             {{- if .Values.tls.enabled }}
             - { name: UECP_TLS_CERT, value: /tls/tls.crt }
             - { name: UECP_TLS_KEY, value: /tls/tls.key }
@@ -79,7 +91,14 @@ spec:
             {{- with .Values.control.oidcIssuers }}
             - { name: UECP_OIDC_ISSUERS, value: {{ . | quote }} }
             {{- end }}
-            {{- include "uecp.secretEnv" (dict "env" "UECP_POLICY_SIGNING_KEY" "secret" .Values.secrets.name "key" "policy-signing-key") | nindent 12 }}
+            # Signing keys are held by each customer: tenant-signing-keys is a JSON object
+            # of tenant id -> vault-transit:// URI (their Vault signs) or Ed25519 PEM.
+            {{- include "uecp.secretEnv" (dict "env" "UECP_TENANT_SIGNING_KEYS" "secret" .Values.secrets.name "key" "tenant-signing-keys" "optional" true) | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "UECP_POLICY_SIGNING_KEY" "secret" .Values.secrets.name "key" "policy-signing-key" "optional" true) | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "ANTHROPIC_API_KEY" "secret" .Values.secrets.name "key" "anthropic-api-key" "optional" true) | nindent 12 }}
+            {{- with .Values.control.compilerModel }}
+            - { name: UECP_COMPILER_MODEL, value: {{ . | quote }} }
+            {{- end }}
             {{- include "uecp.secretEnv" (dict "env" "UECP_SLACK_BOT_TOKEN" "secret" .Values.secrets.name "key" "slack-bot-token" "optional" true) | nindent 12 }}
             {{- include "uecp.secretEnv" (dict "env" "UECP_SLACK_SIGNING_SECRET" "secret" .Values.secrets.name "key" "slack-signing-secret" "optional" true) | nindent 12 }}
             {{- with .Values.archive.uri }}

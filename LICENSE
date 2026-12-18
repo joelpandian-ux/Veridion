@@ -1,0 +1,39 @@
+Veridion Proprietary License
+
+Copyright (c) 2026 joelpandian-ux. All rights reserved.
+
+This software and its source code, documentation, container images, Helm
+charts and other materials (the "Software") are proprietary and confidential
+to the copyright holder.
+
+1. No license is granted. The Software is made visible in a public repository
+   for evaluation and review only. Viewing it does not grant any right to use,
+   copy, modify, merge, publish, distribute, sublicense, deploy, host, run as a
+   service, or sell the Software or any part of it.
+
+2. Use requires a written agreement. Any use of the Software, including
+   running it in production, in a pilot, or for a third party, is permitted
+   only under a separate written license or subscription agreement signed by
+   the copyright holder, and only on its terms.
+
+3. Customer data and keys. Under any such agreement, each customer keeps
+   ownership of its own data and of the cryptographic keys it uses with the
+   Software, including its policy-signing keys.
+
+4. Third-party components. The Software includes or depends on open-source
+   components that remain under their own licenses. Nothing in this license
+   restricts rights granted by those licenses for those components.
+
+5. No warranty. Except as stated in a signed agreement, the Software is
+   provided "as is", without warranty of any kind, express or implied,
+   including the warranties of merchantability, fitness for a particular
+   purpose and non-infringement. In no event shall the copyright holder be
+   liable for any claim, damages or other liability arising from the Software
+   or its use.
+
+Contributions. By submitting a contribution (for example a pull request), you
+agree that the copyright holder may use, modify and license it as part of the
+Software under any terms, including this one.
+
+For licensing enquiries, contact the copyright holder through the repository
+on GitHub: https://github.com/joelpandian-ux/Veridion

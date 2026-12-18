@@ -33,11 +33,24 @@ tls:
   secretName: uecp-tls
   requireClientCert: true   # control plane listener only
 
+# Data residency: this node serves only tenants whose policy set names this region.
+region: ""
+
+# Per-process limits (multiply by replicas x workers for the cluster ceiling).
+rateLimits:
+  tokenPerMinute: 30     # /oauth/token, per client IP
+  apiPerMinute: 6000     # everything else, per bearer token
+
 # Existing secrets (create them with your secret manager; never in values).
 secrets:
   # Keys: auth-secret (JWT signing, >= 32 bytes), database-url (on an edge,
   # point it at a local Postgres so the audit chain survives restarts),
-  # policy-signing-key (control only, Ed25519 PEM), edge-client-secret (edge only),
+  # tenant-signing-keys (control: JSON {tenant id: vault-transit:// URI or PEM};
+  #   each customer holds its own key, and a production control plane refuses
+  #   to sign for a tenant without one),
+  # policy-signing-key (standalone installs run by the customer: Ed25519 PEM),
+  # edge-client-secret (edge only), anthropic-api-key (policy compiler, optional),
+  # vault-token / azure-access-token (customer KMS, optional),
   # slack-bot-token / slack-signing-secret (optional).
   name: uecp-secrets
 
@@ -65,13 +78,48 @@ archive:
 control:
   corsOrigins: "https://console.example.com"
   oidcIssuers: ""     # JSON list, see README
+  compilerModel: ""   # defaults to the model in the image (UECP_COMPILER_MODEL)
+
+# Keep at least one control-plane pod up during node drains.
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Control plane autoscaling on CPU (replicaCount is ignored when enabled).
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
+
+# Web console (control plane only). Settings are read when the pod starts,
+# so the published image works for any deployment without a rebuild.
+console:
+  enabled: false
+  image:
+    repository: ghcr.io/joelpandian-ux/veridion-console
+    tag: ""           # defaults to the chart appVersion
+    pullPolicy: IfNotPresent
+  replicaCount: 2
+  apiUrl: ""          # https://uecp.example.com, as browsers reach the API
+  oidcAuthority: ""   # https://login.example.com/realms/acme
+  oidcClientId: ""
+  oidcScope: "openid email profile"
+  service:
+    type: ClusterIP
+    port: 80
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
 
 edge:
   tenantId: ""
   edgeId: ""
   controlPlaneUrl: ""          # https://uecp.example.com (outbound 443 only)
   clientId: ""
-  controlPlanePublicKey: ""    # pinned Ed25519 PEM of the control plane's policy signer
+  # Pinned Ed25519 public key(s) of this customer's own policy-signing key.
+  # Put two PEM blocks here while rotating keys; bundles signed by either verify.
+  controlPlanePublicKey: ""
   syncSeconds: 60
   persistence:
     size: 1Gi

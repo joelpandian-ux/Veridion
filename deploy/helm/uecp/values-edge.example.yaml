@@ -10,7 +10,7 @@ edge:
   clientId: cli_replace_me
   controlPlanePublicKey: |
     -----BEGIN PUBLIC KEY-----
-    REPLACE_WITH_CONTROL_PLANE_POLICY_SIGNER_PUBLIC_KEY
+    REPLACE_WITH_THIS_CUSTOMERS_POLICY_SIGNING_PUBLIC_KEY
     -----END PUBLIC KEY-----
 tokenization:
   kmsUri: aws-kms://arn:aws:kms:eu-central-1:111122223333:key/replace-me

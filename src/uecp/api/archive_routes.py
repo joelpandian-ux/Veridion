@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from uecp.api.auth import Archiver, Reader
 from uecp.audit.archive import ArchiveError, AuditArchiver, sink_from_uri, verify_archive
 from uecp.audit.vault import AuditVault
-from uecp.compiler.signing import PolicySigner
+from uecp.compiler.signing import TenantSigners
 from uecp.config import Settings
 
 router = APIRouter()
@@ -25,7 +25,7 @@ log = logging.getLogger(__name__)
 
 
 def build_archiver(
-    settings: Settings, vault: AuditVault, signer: PolicySigner, client: Any = None
+    settings: Settings, vault: AuditVault, signer: TenantSigners, client: Any = None
 ) -> AuditArchiver | None:
     if not settings.archive_uri:
         return None
@@ -70,7 +70,7 @@ def seal_archive(p: Archiver, request: Request) -> dict[str, Any]:
 @router.get("/v1/audit/archive")
 def list_archive(p: Reader, request: Request) -> dict[str, Any]:
     a = _archiver(request)
-    report = verify_archive(a.sink, p.tenant_id, a.signer.public_key_pem)
+    report = verify_archive(a.sink, p.tenant_id, a.signer.for_tenant(p.tenant_id).public_key_pem)
     chain = a.vault.entries(p.tenant_id)
     report["chain_head_seq"] = chain[-1].seq if chain else 0
     report["unsealed"] = report["chain_head_seq"] - report["sealed_through_seq"]

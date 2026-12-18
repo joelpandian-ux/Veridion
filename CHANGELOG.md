@@ -1,5 +1,48 @@
 # Changelog
 
+## [Unreleased]
+
+Fixes for the gaps found in the v0.1.0 documentation review.
+
+### Security
+
+- **Customer-held signing keys.** Each customer owns the key that signs its
+  policy versions, edge bundles, audit exports and archive manifests.
+  `UECP_TENANT_SIGNING_KEYS` maps each tenant to its own key: a
+  `vault-transit://` URI (the customer's Vault signs; the private key never
+  leaves it) or a PEM. A production control plane refuses to start without
+  it and refuses to sign for a tenant with no key. Edges may pin several
+  public keys, so keys can be rotated without downtime.
+- **Rate limiting.** `/oauth/token` is limited per client IP (default 30 a
+  minute) and the rest of the API per bearer token (default 6000 a minute);
+  over the limit the API answers 429 with `Retry-After`.
+- The console image runs as a non-root user (uid 10001).
+- Release images are scanned before they are pushed, signed with Sigstore
+  cosign (keyless) and published with an SBOM and SLSA provenance; the Helm
+  chart is signed too. Versions are checked before anything is published.
+- CI audits Python and npm dependencies; Dependabot and CodeQL are enabled;
+  GitHub Actions are pinned to commit SHAs.
+- `SECURITY.md` explains how to report a vulnerability.
+
+### Fixed
+
+- `boto3` is now a dependency, so S3 audit archives and `aws-kms://` keys work
+  in the published image.
+- The console reads its API address and sign-in settings at runtime
+  (`UECP_API_URL`, `UECP_OIDC_AUTHORITY`, `UECP_OIDC_CLIENT_ID`), so the
+  published image works for any deployment without a rebuild.
+- The Helm chart now passes `ANTHROPIC_API_KEY`, `VAULT_TOKEN`,
+  `AZURE_ACCESS_TOKEN`, `UECP_REGION`, the customer signing keys and the rate
+  limits, and can deploy the console, a PodDisruptionBudget and an
+  autoscaler.
+- Shopify and Stripe are wired into the API: both are discovery sources, and
+  settlement reconciliation can read payouts live from Stripe.
+
+### Changed
+
+- The code is under a proprietary license (`LICENSE`); images are labelled
+  `LicenseRef-Veridion-Proprietary`.
+
 ## [0.1.0] - 2026-12-17
 
 First release of Veridion UECP: a policy firewall and audit layer between AI

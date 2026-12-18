@@ -290,7 +290,12 @@ def audit_export(
         raise HTTPException(422, "'to' must be after 'from'")
     fw = _fw(request)
     bundle = build_export(
-        p.tenant_id, fw.vault.entries(p.tenant_id), request.app.state.signer, s, e, p.display
+        p.tenant_id,
+        fw.vault.entries(p.tenant_id),
+        request.app.state.signer.for_tenant(p.tenant_id),
+        s,
+        e,
+        p.display,
     )
     fw.vault.append(
         p.tenant_id,

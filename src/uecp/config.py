@@ -29,8 +29,19 @@ class Settings:
     compiler_model: str = "claude-opus-5-5"
     compiler_recorded_dir: Path | None = None
     policy_signing_key: str | None = None
+    # Customer-held signing keys: tenant id -> vault-transit:// URI or PEM.
+    tenant_signing_keys: dict[str, str] | None = None
+    # Rate limits per minute (0 turns a limit off): /oauth/token per client IP,
+    # and every other call per bearer token (or per IP without one).
+    rate_limit_token_per_min: int = 30
+    rate_limit_api_per_min: int = 6000
     # Discovery: hosts live connectors may reach, and server-side lookup tables.
-    connector_host_suffixes: tuple[str, ...] = ("salesforce.com", "force.com", "odoo.com")
+    connector_host_suffixes: tuple[str, ...] = (
+        "salesforce.com",
+        "force.com",
+        "odoo.com",
+        "myshopify.com",
+    )
     lookup_dir: Path | None = None
     # Deployment role: "standalone" (all in one), "control" (central SaaS) or
     # "edge" (inside the customer network, policies only from signed bundles).
@@ -78,10 +89,15 @@ class Settings:
                 else None
             ),
             policy_signing_key=os.environ.get("UECP_POLICY_SIGNING_KEY") or None,
+            tenant_signing_keys=json.loads(os.environ.get("UECP_TENANT_SIGNING_KEYS", "{}"))
+            or None,
+            rate_limit_token_per_min=int(os.environ.get("UECP_RATE_LIMIT_TOKEN_PER_MIN", "30")),
+            rate_limit_api_per_min=int(os.environ.get("UECP_RATE_LIMIT_API_PER_MIN", "6000")),
             connector_host_suffixes=tuple(
                 h.strip().lower()
                 for h in os.environ.get(
-                    "UECP_CONNECTOR_HOST_SUFFIXES", "salesforce.com,force.com,odoo.com"
+                    "UECP_CONNECTOR_HOST_SUFFIXES",
+                    "salesforce.com,force.com,odoo.com,myshopify.com",
                 ).split(",")
                 if h.strip()
             ),
@@ -122,8 +138,15 @@ def production_problems(s: Settings) -> list[str]:
         problems.append("UECP_AUTH_SECRET is missing or shorter than 32 characters")
     if s.role != "edge" and not s.database_url:
         problems.append("UECP_DATABASE_URL is not set: approvals and audit would be in memory")
-    if s.role != "edge" and not s.policy_signing_key:
+    if s.role == "control" and not s.tenant_signing_keys:
+        problems.append(
+            "UECP_TENANT_SIGNING_KEYS is not set: a control plane signs only with "
+            "customer-held keys"
+        )
+    if s.role == "standalone" and not (s.policy_signing_key or s.tenant_signing_keys):
         problems.append("UECP_POLICY_SIGNING_KEY is not set: policy signatures use a throwaway key")
+    if s.rate_limit_token_per_min <= 0:
+        problems.append("UECP_RATE_LIMIT_TOKEN_PER_MIN is off: /oauth/token can be brute-forced")
     if any("localhost" in o for o in s.cors_origins):
         problems.append("UECP_CORS_ORIGINS still allows localhost")
     return problems

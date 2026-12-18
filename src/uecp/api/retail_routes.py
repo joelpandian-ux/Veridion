@@ -2,7 +2,9 @@
 
 * ``POST /v1/retail/promotions/simulate`` - what-if for a promotion (no audit, no ticket)
 * ``POST /v1/retail/settlements/reconcile`` - Stripe payouts vs GL, with L3 clearing
-  journals for small benign variances and approval tickets for everything else
+  journals for small benign variances and approval tickets for everything else.
+  Payouts come from the request body, the bundled sample, or live from Stripe
+  (``stripe: {api_key: "rk_...", payout_ids: [...]}``, read-only restricted key).
 
 Promotion *publishing* goes through the agent gateway like any other write:
 ``POST /v1/mcp/tool-intercept`` with ``target_tool = commerce.publish_promotion``.
@@ -21,19 +23,28 @@ from pydantic import BaseModel, Field, ValidationError
 
 from uecp.api.auth import Reader, Reconciler
 from uecp.config import REPO_ROOT
+from uecp.connectors.adapters.stripe import StripeConnector
+from uecp.connectors.base import ConnectorError
 from uecp.firewall import FirewallService
 from uecp.firewall.service import Decision
 from uecp.ids import prefixed
 from uecp.reference import ReferenceDataError
 from uecp.retail.promo import PromotionArgs, simulate_promotion
-from uecp.retail.settlement import BENIGN, journal, reconcile_settlements
+from uecp.retail.settlement import BENIGN, journal, payouts_from_stripe, reconcile_settlements
 
 router = APIRouter()
 SAMPLE_DIR = REPO_ROOT / "fixtures" / "retail"
 
 
+class StripePull(BaseModel):
+    api_key: str = Field(repr=False)  # restricted read-only key (rk_...)
+    payout_ids: list[str] = Field(min_length=1, max_length=200)
+    stripe_account: str | None = None
+
+
 class ReconcileRequest(BaseModel):
     sample: bool = False
+    stripe: StripePull | None = None
     payouts: list[dict[str, Any]] = Field(default_factory=list)
     gl_lines: list[dict[str, Any]] = Field(default_factory=list)
     return_scans: list[dict[str, Any]] = Field(default_factory=list)
@@ -79,6 +90,16 @@ def reconcile(body: ReconcileRequest, p: Reconciler, request: Request) -> dict[s
     """Reconcile payouts; run every variance through the settlement_auto_clear policy."""
     fw = _fw(request)
     req = load_sample() if body.sample else body
+    if body.stripe and not body.sample:
+        conn_http = getattr(request.app.state, "connector_http", None)
+        try:
+            conn = StripeConnector(
+                body.stripe.api_key, http=conn_http, stripe_account=body.stripe.stripe_account
+            )
+            pulled = payouts_from_stripe(conn, body.stripe.payout_ids)
+        except ConnectorError as exc:
+            raise HTTPException(502 if "Stripe " in str(exc) else 422, str(exc)) from exc
+        req = body.model_copy(update={"payouts": pulled})
     if not req.cutoff:
         raise HTTPException(422, "cutoff is required")
     ref = request.app.state.mcp.ref

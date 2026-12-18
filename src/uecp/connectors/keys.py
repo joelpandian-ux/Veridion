@@ -10,7 +10,7 @@ Configure with ``UECP_TOKENIZATION_KMS_URI`` (or a spec's
 a comma list of ``<version>:<base64 ciphertext>``; the last one is current:
 
 * ``aws-kms://arn:aws:kms:<region>:<acct>:key/<id>`` - AWS KMS ``Decrypt``
-  (needs ``boto3`` and an instance role allowed ``kms:Decrypt``)
+  (boto3 is bundled; needs an instance role allowed ``kms:Decrypt``)
 * ``vault-transit://<host>[:port]/<mount>/<key>`` - HashiCorp Vault transit
   ``decrypt`` (token in ``VAULT_TOKEN``)
 * ``azure-kv://<vault-name>/<key>[/<version>]`` - Azure Key Vault
@@ -76,7 +76,7 @@ def aws_kms_unwrap(arn: str, client: Any = None) -> Unwrap:
     def unwrap(blob: bytes) -> bytes:
         kms = client
         if kms is None:
-            import boto3  # type: ignore[import-not-found]  # optional, AWS-hosted edges only
+            import boto3  # type: ignore[import-untyped]  # AWS KMS unwrap
 
             region = arn.split(":")[3] if arn.count(":") >= 5 else None
             kms = boto3.client("kms", region_name=region)

@@ -3,26 +3,46 @@ name: Release
 # Push a tag like v0.1.0 (or publish a release from the GitHub page, which
 # creates the tag) to build and publish the API and console images to
 # GitHub Container Registry, package the Helm chart, and create the release.
+#
+# Images are scanned before they are pushed, then signed keylessly with
+# Sigstore cosign and published with an SPDX SBOM and SLSA provenance.
 on:
   push:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
-  images:
+  check:
+    # Fail before anything is published if versions don't match the tag.
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Check versions match the tag
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          grep -q "^version = \"$v\"" pyproject.toml
+          grep -q "^appVersion: \"$v\"" deploy/helm/uecp/Chart.yaml
+          grep -q "\"version\": \"$v\"" console/package.json
+          awk -v v="$v" '$0 ~ "^## \\[?"v {f=1; next} /^## / && f {exit} f' CHANGELOG.md | grep -q .
+
+  images:
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # keyless cosign signing
     strategy:
       matrix:
         include:
           - { name: veridion, context: ., file: Dockerfile }
           - { name: veridion-console, context: console, file: console/Dockerfile }
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -32,30 +52,55 @@ jobs:
         run: |
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           version=${GITHUB_REF_NAME#v}
+          echo "image=ghcr.io/$owner/${{ matrix.name }}" >> "$GITHUB_OUTPUT"
           echo "tags=ghcr.io/$owner/${{ matrix.name }}:$version,ghcr.io/$owner/${{ matrix.name }}:latest" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+      - name: Build for scanning
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          load: true
+          tags: scan/${{ matrix.name }}:ci
+      - name: Scan for known vulnerabilities (fail on critical)
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: scan/${{ matrix.name }}:ci
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+      - name: Build and push (SBOM and provenance attached)
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.file }}
           push: true
+          sbom: true
+          provenance: mode=max
           tags: ${{ steps.tags.outputs.tags }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign the image (keyless, bound to this workflow)
+        run: cosign sign --yes "${{ steps.tags.outputs.image }}@${{ steps.push.outputs.digest }}"
 
   release:
     needs: images
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write   # keyless cosign signing of the chart
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: v3.16.3
-      - name: Check versions match the tag
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Package and sign the Helm chart
         run: |
-          v=${GITHUB_REF_NAME#v}
-          grep -q "^version = \"$v\"" pyproject.toml
-          grep -q "^appVersion: \"$v\"" deploy/helm/uecp/Chart.yaml
-          grep -q "\"version\": \"$v\"" console/package.json
-      - name: Package Helm chart
-        run: helm package deploy/helm/uecp --destination dist
+          helm package deploy/helm/uecp --destination dist
+          for f in dist/*.tgz; do
+            cosign sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
       - name: Release notes from CHANGELOG.md
         run: |
           v=${GITHUB_REF_NAME#v}
@@ -67,9 +112,9 @@ jobs:
         run: |
           # The release may already exist if someone published it from the GitHub page.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" dist/*.tgz --clobber
+            gh release upload "$GITHUB_REF_NAME" dist/*.tgz dist/*.sigstore.json --clobber
             gh release edit "$GITHUB_REF_NAME" --notes-file dist/notes.md
           else
-            gh release create "$GITHUB_REF_NAME" dist/*.tgz \
+            gh release create "$GITHUB_REF_NAME" dist/*.tgz dist/*.sigstore.json \
               --title "Veridion UECP $GITHUB_REF_NAME" --notes-file dist/notes.md
           fi

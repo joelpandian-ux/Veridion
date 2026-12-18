@@ -7,3 +7,9 @@ serviceAccount:
 archive:
   uri: s3://acme-uecp-audit/prod
   tenants: [tnt_global_mfg_retail_01]
+region: us-east-1
+console:
+  enabled: true
+  apiUrl: https://uecp.acme.example
+  oidcAuthority: https://login.acme.example/realms/acme
+  oidcClientId: veridion-console
