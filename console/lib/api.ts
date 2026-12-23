@@ -599,6 +599,8 @@ export const api = {
     request<ApiClient>("/v1/clients", { method: "POST", body: JSON.stringify({ name, roles }) }),
   disableClient: (id: string) =>
     request<ApiClient>(`/v1/clients/${encodeURIComponent(id)}/disable`, { method: "POST" }),
+  revokeClientTokens: (id: string) =>
+    request<ApiClient>(`/v1/clients/${encodeURIComponent(id)}/revoke-tokens`, { method: "POST" }),
   verify: () => request<AuditVerify>("/v1/audit/verify"),
   suggestMapping: (source: CsvSource, use_claude: boolean) =>
     request<SuggestResult>("/v1/connectors/suggest-mapping", {

@@ -1,7 +1,7 @@
 """Edge-node HTTP API (CDM v1.2 contracts, section 2).
 
-Every call except ``/healthz``, ``/oauth/token`` and the Slack-signed webhook
-needs a bearer token. The token fixes the caller's tenant and roles; see
+Every call except ``/healthz``, ``/oauth/token``, ``/.well-known/jwks.json`` and
+the Slack-signed webhook needs a bearer token. The token fixes the caller's tenant and roles; see
 ``uecp.auth`` and ADR 004.
 """
 
@@ -26,6 +26,7 @@ from uecp.api.auth import (
     Agent,
     Authenticator,
     ClientAdmin,
+    ClientStates,
     CurrentPrincipal,
     Decider,
     PolicyWriter,
@@ -45,6 +46,7 @@ from uecp.audit.vault import verify_chain
 from uecp.auth import ROLES, Permission, Principal, TokenIssuer
 from uecp.auth.clients import ClientRepository, InMemoryClientStore, PostgresClientStore
 from uecp.auth.oidc import OidcIssuer, OidcVerifier
+from uecp.auth.tokens import KeyTokenIssuer
 from uecp.cdm import CommercialQuote
 from uecp.compiler import (
     ClaudeExtractor,
@@ -193,12 +195,16 @@ def build_extractor(settings: Settings) -> Extractor:
     return ClaudeExtractor(settings.compiler_model)
 
 
-def build_authenticator(settings: Settings) -> Authenticator:
-    issuer = TokenIssuer(settings.auth_secret or Authenticator.ephemeral_secret())
+def build_authenticator(settings: Settings, clients: ClientRepository) -> Authenticator:
+    if settings.token_signing_keys:
+        # Only these keys count: a shared secret left in the environment signs nothing.
+        issuer: TokenIssuer = KeyTokenIssuer(settings.token_signing_keys)
+    else:
+        issuer = TokenIssuer(settings.auth_secret or Authenticator.ephemeral_secret())
     oidc = None
     if settings.oidc_issuers:
         oidc = OidcVerifier([OidcIssuer.model_validate(i) for i in settings.oidc_issuers])
-    return Authenticator(issuer, oidc)
+    return Authenticator(issuer, ClientStates(clients), oidc)
 
 
 def build_notifier(settings: Settings) -> TicketNotifier | None:
@@ -269,7 +275,11 @@ def create_app(
     # Added first so it runs inside CORS: a 429 still carries CORS headers.
     app.add_middleware(
         BaseHTTPMiddleware,
-        dispatch=RateLimiter(settings.rate_limit_token_per_min, settings.rate_limit_api_per_min),
+        dispatch=RateLimiter(
+            settings.rate_limit_token_per_min,
+            settings.rate_limit_api_per_min,
+            settings.database_url,
+        ),
     )
     app.add_middleware(
         CORSMiddleware,
@@ -279,7 +289,7 @@ def create_app(
     )
     opa = OpaClient(settings.opa_url)
     default_vault, approvals, policies, clients, drafts = build_stores(settings)
-    auth = build_authenticator(settings)
+    auth = build_authenticator(settings, clients)
     app.state.auth = auth
     audit = vault or default_vault
     app.state.role = settings.role
@@ -379,6 +389,11 @@ def create_app(
             "expires_in": auth.issuer.ttl_s,
         }
 
+    @app.get("/.well-known/jwks.json")
+    def jwks() -> dict[str, Any]:
+        """Public keys for checking access tokens issued here."""
+        return auth.issuer.jwks()
+
     @app.get("/v1/me")
     def me(p: CurrentPrincipal) -> dict[str, Any]:
         return {
@@ -429,6 +444,24 @@ def create_app(
         svc.vault.append(
             p.tenant_id, "client.disabled", c.client_id, {**asdict(c), "by": p.display}
         )
+        auth.clients.forget(client_id)
+        return asdict(c)
+
+    @app.post("/v1/clients/{client_id}/revoke-tokens")
+    def revoke_client_tokens(client_id: str, p: ClientAdmin, svc: Firewall) -> dict[str, Any]:
+        """Refuse every token this client holds now, e.g. after one leaked.
+
+        The client can fetch a new token with its secret. If the secret itself
+        leaked, disable the client and create another.
+        """
+        try:
+            c = clients.revoke_tokens(p.tenant_id, client_id)
+        except KeyError as exc:
+            raise HTTPException(404, "unknown client") from exc
+        svc.vault.append(
+            p.tenant_id, "client.tokens_revoked", c.client_id, {**asdict(c), "by": p.display}
+        )
+        auth.clients.forget(client_id)
         return asdict(c)
 
     # -------------------------------------------------------------- firewall

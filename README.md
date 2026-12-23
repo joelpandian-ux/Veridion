@@ -242,7 +242,7 @@ Offer 15% off ($357.00/unit) -> HARD_BLOCK in 2 ms
 
 ## API
 
-All calls except `/healthz`, `/oauth/token` and the Slack webhook need
+All calls except `/healthz`, `/oauth/token`, `/.well-known/jwks.json` and the Slack webhook need
 `Authorization: Bearer <token>`.
 
 | Method | Path | Purpose |
@@ -255,6 +255,8 @@ All calls except `/healthz`, `/oauth/token` and the Slack webhook need
 | GET | `/v1/audit/packets/{evaluation_id}` | Audit records for one evaluation |
 | GET | `/v1/audit/verify` | Recompute the tenant's hash chain; returns Merkle root |
 | POST | `/oauth/token` | OAuth2 client credentials for agents and systems |
+| GET | `/.well-known/jwks.json` | Public keys for checking access tokens |
+| POST | `/v1/clients/{id}/revoke-tokens` | Refuse every token a client holds now |
 | GET | `/v1/me` | The signed-in caller, tenant, roles and permissions |
 | GET/POST | `/v1/clients` | List / create API clients (admin) |
 | POST | `/v1/clients/{id}/disable` | Disable an API client (admin) |
@@ -441,8 +443,8 @@ On a 4-core dev container with Postgres 16: at 100-200 requests/s, p95 is
 10-13 ms end to end (server-side processing p95 about 6 ms). One worker
 process tops out around 140 requests/s, so run several workers per edge node.
 Database connections are pooled (`UECP_DB_POOL_MAX`, default 20 per worker).
-Each worker rate-limits each bearer token to `UECP_RATE_LIMIT_API_PER_MIN`
-(default 6000); raise it for load tests above 100 requests/s per worker.
+Each bearer token is limited to `UECP_RATE_LIMIT_API_PER_MIN` (default 6000)
+across all workers; raise it for load tests above 100 requests/s.
 
 ## License
 

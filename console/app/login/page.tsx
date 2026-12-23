@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import type { UserManager } from "oidc-client-ts";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { devLogin, oidcManager, setToken } from "@/lib/auth";
 
@@ -13,7 +14,13 @@ const ROLE_CHOICES = [
 ] as const;
 
 export default function Login() {
-  const sso = oidcManager();
+  // Exists only in the browser, so read it after the first render matches the server's.
+  const [sso, setSso] = useState<UserManager | null>(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    setSso(oidcManager());
+    setReady(true);
+  }, []);
   const DEV_LOGIN = devLogin();
   const [email, setEmail] = useState("you@example.com");
   const [tenant, setTenant] = useState("tnt_global_mfg_retail_01");
@@ -78,7 +85,7 @@ export default function Login() {
         </form>
       ) : null}
 
-      {!sso && !DEV_LOGIN ? (
+      {ready && !sso && !DEV_LOGIN ? (
         <div className="error">
           No sign-in method is configured. Set UECP_OIDC_AUTHORITY and UECP_OIDC_CLIENT_ID on the
           console (or UECP_DEV_LOGIN=true for local development).

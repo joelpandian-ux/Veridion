@@ -7,9 +7,10 @@ import hmac
 import json
 import secrets
 import threading
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, LiteralString, Protocol
 
 from uecp import db
 from uecp.auth.principal import ROLES
@@ -43,6 +44,7 @@ class ApiClient:
     created_at: str
     created_by: str
     disabled: bool = False
+    tokens_valid_after: float = 0  # Unix time; tokens issued earlier are refused
 
 
 class ClientRepository(Protocol):
@@ -56,7 +58,15 @@ class ClientRepository(Protocol):
 
     def list(self, tenant_id: str) -> list[ApiClient]: ...
 
+    def get(self, client_id: str) -> ApiClient | None:
+        """Look a client up by id alone, for checking a token it presents."""
+        ...
+
     def disable(self, tenant_id: str, client_id: str) -> ApiClient: ...
+
+    def revoke_tokens(self, tenant_id: str, client_id: str) -> ApiClient:
+        """Refuse every token issued to the client so far. Its secret keeps working."""
+        ...
 
 
 def _validate_roles(roles: list[str]) -> None:
@@ -97,14 +107,24 @@ class InMemoryClientStore:
     def list(self, tenant_id: str) -> list[ApiClient]:
         return [c for c, _ in self._rows.values() if c.tenant_id == tenant_id]
 
-    def disable(self, tenant_id: str, client_id: str) -> ApiClient:
+    def get(self, client_id: str) -> ApiClient | None:
+        row = self._rows.get(client_id)
+        return row[0] if row else None
+
+    def _update(self, tenant_id: str, client_id: str, **changes: Any) -> ApiClient:
         with self._lock:
             row = self._rows.get(client_id)
             if row is None or row[0].tenant_id != tenant_id:
                 raise KeyError(client_id)
-            c = ApiClient(**{**row[0].__dict__, "disabled": True})
+            c = replace(row[0], **changes)
             self._rows[client_id] = (c, row[1])
             return c
+
+    def disable(self, tenant_id: str, client_id: str) -> ApiClient:
+        return self._update(tenant_id, client_id, disabled=True)
+
+    def revoke_tokens(self, tenant_id: str, client_id: str) -> ApiClient:
+        return self._update(tenant_id, client_id, tokens_valid_after=time.time())
 
 
 def _row(r: dict[str, Any]) -> ApiClient:
@@ -116,6 +136,7 @@ def _row(r: dict[str, Any]) -> ApiClient:
         created_at=r["created_at"],
         created_by=r["created_by"],
         disabled=r["disabled"],
+        tokens_valid_after=r["tokens_valid_after"],
     )
 
 
@@ -149,10 +170,18 @@ class PostgresClientStore:
         assert r is not None
         return _row(r), secret
 
-    def authenticate(self, client_id: str, secret: str) -> ApiClient | None:
+    def _lookup(self, client_id: str) -> dict[str, Any] | None:
         with db.tenant_tx(self.dsn, "") as conn:
             r = conn.execute("SELECT * FROM api_client_lookup(%s)", (client_id,)).fetchone()
-        if r is None or r["client_id"] is None or r["disabled"]:
+        return r if r and r["client_id"] else None
+
+    def get(self, client_id: str) -> ApiClient | None:
+        r = self._lookup(client_id)
+        return _row(r) if r else None
+
+    def authenticate(self, client_id: str, secret: str) -> ApiClient | None:
+        r = self._lookup(client_id)
+        if r is None or r["disabled"]:
             return None
         if not check_secret(secret, r["secret_hash"]):
             return None
@@ -165,13 +194,21 @@ class PostgresClientStore:
             ).fetchall()
         return [_row(r) for r in rows]
 
-    def disable(self, tenant_id: str, client_id: str) -> ApiClient:
+    def _update(
+        self, tenant_id: str, client_id: str, change: LiteralString, *values: Any
+    ) -> ApiClient:
         with db.tenant_tx(self.dsn, tenant_id) as conn:
             r = conn.execute(
-                "UPDATE api_clients SET disabled = true WHERE tenant_id = %s AND client_id = %s "
+                "UPDATE api_clients SET " + change + " WHERE tenant_id = %s AND client_id = %s "
                 "RETURNING *",
-                (tenant_id, client_id),
+                (*values, tenant_id, client_id),
             ).fetchone()
         if r is None:
             raise KeyError(client_id)
         return _row(r)
+
+    def disable(self, tenant_id: str, client_id: str) -> ApiClient:
+        return self._update(tenant_id, client_id, "disabled = true")
+
+    def revoke_tokens(self, tenant_id: str, client_id: str) -> ApiClient:
+        return self._update(tenant_id, client_id, "tokens_valid_after = %s", time.time())

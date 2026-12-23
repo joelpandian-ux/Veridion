@@ -36,14 +36,15 @@ tls:
 # Data residency: this node serves only tenants whose policy set names this region.
 region: ""
 
-# Per-process limits (multiply by replicas x workers for the cluster ceiling).
+# Limits for the whole installation (shared through the database).
 rateLimits:
   tokenPerMinute: 30     # /oauth/token, per client IP
   apiPerMinute: 6000     # everything else, per bearer token
 
 # Existing secrets (create them with your secret manager; never in values).
 secrets:
-  # Keys: auth-secret (JWT signing, >= 32 bytes), database-url (on an edge,
+  # Keys: token-signing-keys (Ed25519 PEM keys for access tokens: the first signs,
+  #   all verify, so keys can be rotated), database-url (on an edge,
   # point it at a local Postgres so the audit chain survives restarts),
   # tenant-signing-keys (control: JSON {tenant id: vault-transit:// URI or PEM};
   #   each customer holds its own key, and a production control plane refuses
@@ -105,6 +106,9 @@ console:
   oidcAuthority: ""   # https://login.example.com/realms/acme
   oidcClientId: ""
   oidcScope: "openid email profile"
+  # Other origins sign-in needs, comma-separated, if your identity provider serves
+  # tokens from another host than oidcAuthority (Google: https://oauth2.googleapis.com).
+  cspConnectExtra: ""
   service:
     type: ClusterIP
     port: 80

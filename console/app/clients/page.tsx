@@ -14,6 +14,19 @@ export default function Clients() {
   const [roles, setRoles] = useState<string[]>(["agent"]);
   const [created, setCreated] = useState<ApiClient | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const act = async (call: Promise<ApiClient>, done: string) => {
+    setErr(null);
+    setNote(null);
+    try {
+      await call;
+      setNote(done);
+      await reload();
+    } catch (x) {
+      setErr(x instanceof Error ? x.message : String(x));
+    }
+  };
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,6 +48,7 @@ export default function Clients() {
         <code>/oauth/token</code> (OAuth2 client credentials).
       </p>
       <ErrorNote error={error ?? err} />
+      {note ? <div className="okbox">{note}</div> : null}
 
       <form className="toolbar" onSubmit={create}>
         <input placeholder="Name, e.g. Salesforce quote agent" value={name} onChange={(e) => setName(e.target.value)} />
@@ -85,7 +99,19 @@ export default function Clients() {
               <td>{c.disabled ? <Badge tone="bad">disabled</Badge> : <Badge tone="ok">active</Badge>}</td>
               <td>
                 {c.disabled ? null : (
-                  <button onClick={() => void api.disableClient(c.client_id).then(reload)}>Disable</button>
+                  <span className="row">
+                    <button
+                      title="Refuse every token this client holds now. It can fetch a new one with its secret."
+                      onClick={() =>
+                        void act(api.revokeClientTokens(c.client_id), `Tokens held by ${c.name} no longer work.`)
+                      }
+                    >
+                      Revoke tokens
+                    </button>
+                    <button onClick={() => void act(api.disableClient(c.client_id), `${c.name} is disabled.`)}>
+                      Disable
+                    </button>
+                  </span>
                 )}
               </td>
             </tr>

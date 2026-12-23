@@ -114,8 +114,52 @@ def test_client_store_roundtrip() -> None:
     assert store.authenticate("cli_missing", secret) is None
     assert [x.client_id for x in store.list(tenant)] == [c.client_id]
     assert store.list("someone_else") == []
+    before = store.get(c.client_id)
+    assert before is not None and before.tokens_valid_after == 0
+    with pytest.raises(KeyError):
+        store.revoke_tokens("someone_else", c.client_id)
+    assert store.revoke_tokens(tenant, c.client_id).tokens_valid_after > 0
+    assert store.get(c.client_id) == store.list(tenant)[0]
     store.disable(tenant, c.client_id)
     assert store.authenticate(c.client_id, secret) is None
+    assert store.get("cli_missing") is None
+
+
+def _shared(per_min: int, burst: int, name: str) -> Any:
+    from uecp.api.ratelimit import SharedBucket, TokenBucket
+
+    assert DSN
+    return SharedBucket(TokenBucket(per_min, burst), DSN, name)
+
+
+def _call(b: Any) -> bool:
+    wait = b.try_lease("k")
+    return (b.take("k") if wait is None else wait) == 0
+
+
+def test_rate_limit_is_shared_between_processes() -> None:
+    name = uuid.uuid4().hex
+    # Slow refill, so only the burst counts; 40 requests are leased 2 at a time.
+    replicas = [_shared(per_min=1, burst=40, name=name) for _ in range(3)]
+    assert sum(_call(replicas[i % 3]) for i in range(120)) == 40
+    assert _call(_shared(per_min=1, burst=40, name=uuid.uuid4().hex))  # another key is free
+
+
+def test_rate_limit_holds_under_concurrency() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    b = _shared(per_min=1, burst=40, name=uuid.uuid4().hex)
+    with ThreadPoolExecutor(16) as pool:
+        allowed = sum(pool.map(lambda _: _call(b), range(200)))
+    # Never over the burst; a lease that expires mid-test may waste a request.
+    assert 38 <= allowed <= 40
+
+
+def test_rate_limit_falls_back_to_the_process_when_the_database_is_down() -> None:
+    from uecp.api.ratelimit import SharedBucket, TokenBucket
+
+    b = SharedBucket(TokenBucket(1, 2), "postgresql://x@127.0.0.1:1/none?connect_timeout=1", "t")
+    assert [_call(b) for _ in range(3)] == [True, True, False]
 
 
 def test_draft_store_roundtrip_and_tenant_isolation() -> None:

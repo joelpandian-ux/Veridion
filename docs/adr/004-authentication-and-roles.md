@@ -1,6 +1,6 @@
 # ADR 004: Authentication and roles
 
-Status: accepted (2026-12-16)
+Status: accepted (2026-12-16); token signing changed by ADR 010
 
 ## Decision
 - Every API call carries a bearer token, except `/healthz`, `/oauth/token` and

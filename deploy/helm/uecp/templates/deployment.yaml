@@ -60,7 +60,7 @@ spec:
             - { name: UECP_OPA_URL, value: "http://127.0.0.1:8181" }
             # One worker on an edge: a single sync loop and audit writer.
             - { name: WEB_CONCURRENCY, value: {{ if $edge }}"1"{{ else }}{{ .Values.workers | quote }}{{ end }} }
-            {{- include "uecp.secretEnv" (dict "env" "UECP_AUTH_SECRET" "secret" .Values.secrets.name "key" "auth-secret") | nindent 12 }}
+            {{- include "uecp.secretEnv" (dict "env" "UECP_TOKEN_SIGNING_KEYS" "secret" .Values.secrets.name "key" "token-signing-keys") | nindent 12 }}
             {{- include "uecp.secretEnv" (dict "env" "UECP_DATABASE_URL" "secret" .Values.secrets.name "key" "database-url" "optional" true) | nindent 12 }}
             # Customer KMS credentials (tokenization keys, customer-held signing keys).
             {{- include "uecp.secretEnv" (dict "env" "VAULT_TOKEN" "secret" .Values.secrets.name "key" "vault-token" "optional" true) | nindent 12 }}

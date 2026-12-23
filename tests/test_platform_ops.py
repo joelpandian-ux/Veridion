@@ -130,7 +130,7 @@ def test_production_refuses_dev_defaults(opa_url: str) -> None:
         opa_url=opa_url,
         database_url="postgresql://x@db/uecp",
         policy_dir=ROOT / "policies",
-        auth_secret=TEST_SECRET,
+        token_signing_keys="pem",
         policy_signing_key="pem",
         cors_origins=("https://console.example.com",),
         environment="production",
@@ -140,7 +140,7 @@ def test_production_refuses_dev_defaults(opa_url: str) -> None:
         opa_url=opa_url,
         database_url=None,
         policy_dir=ROOT / "policies",
-        auth_secret=TEST_SECRET,
+        token_signing_keys="pem",
         cors_origins=("https://console.example.com",),
         role="edge",
     )
