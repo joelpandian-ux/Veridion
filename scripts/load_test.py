@@ -6,6 +6,13 @@ as fast as ``--concurrency`` in-flight requests allow (a saturation test),
 then reports latency percentiles, the decision mix and any errors. Exits
 non-zero if p95 is over budget or any request failed, so CI can gate on it.
 
+One run on a shared machine says little: a neighbour's burst can multiply p95.
+``--rounds`` repeats the run and judges the median round, and the report shows
+the spread, so noise is visible instead of looking like a slowdown. On a
+dedicated machine, save a report with ``--json-out`` and pass it to later runs
+as ``--baseline`` to catch regressions (see "Capacity baseline" in
+docs/deploy.md).
+
     uv run python scripts/load_test.py --url http://localhost:8443 \\
         --rate 100 --requests 3000 --concurrency 64 --p95-budget-ms 250
 
@@ -20,6 +27,7 @@ import asyncio
 import copy
 import json
 import os
+import platform
 import random
 import statistics
 import sys
@@ -168,6 +176,45 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
+def host_info() -> dict[str, Any]:
+    """What the load generator ran on; figures from different hosts don't compare."""
+    model = platform.processor()
+    cpuinfo = Path("/proc/cpuinfo")
+    if cpuinfo.exists():
+        names = [ln for ln in cpuinfo.read_text().splitlines() if ln.startswith("model name")]
+        model = names[0].partition(":")[2].strip() if names else model
+    return {"cpu": model, "cores": os.cpu_count(), "python": platform.python_version()}
+
+
+def summarise(rounds: list[dict[str, Any]]) -> dict[str, Any]:
+    """The round with the median p95, plus the spread and the errors of every round."""
+    by_p95 = sorted(rounds, key=lambda r: r["client_ms"]["p95"])
+    errors: Counter[str] = Counter()
+    for r in rounds:
+        errors.update(r["errors"])
+    p95s = [r["client_ms"]["p95"] for r in rounds]
+    # With an even count, take the slower of the two middle rounds.
+    return {
+        **by_p95[len(rounds) // 2],
+        "errors": dict(errors),
+        "rounds": len(rounds),
+        "round_p95_ms": p95s,
+        "p95_spread_ms": round(max(p95s) - min(p95s), 1),
+    }
+
+
+def regression(report: dict[str, Any], baseline: dict[str, Any], allowed_pct: float) -> str | None:
+    """Why this report is worse than the baseline, or None. Raises if they don't compare."""
+    for key in ("requests", "concurrency", "target_rate_rps", "host"):
+        if report[key] != baseline.get(key):
+            raise ValueError(
+                f"baseline is not comparable: {key} was {baseline.get(key)}, now {report[key]}"
+            )
+    now, then = report["client_ms"]["p95"], baseline["client_ms"]["p95"]
+    limit = then * (1 + allowed_pct / 100)
+    return f"p95 {now} ms is over {limit:.1f} ms (baseline {then} ms)" if now > limit else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://localhost:8443")
@@ -185,11 +232,36 @@ def main() -> None:
     ap.add_argument("--token")
     ap.add_argument("--dev-login", action="store_true")
     ap.add_argument("--json-out", type=Path)
+    ap.add_argument("--rounds", type=int, default=1, help="repeat, and judge the median round")
+    ap.add_argument("--pause", type=float, default=3.0, help="seconds between rounds")
+    ap.add_argument("--baseline", type=Path, help="earlier --json-out report from this machine")
+    ap.add_argument("--max-regression-pct", type=float, default=25.0)
     args = ap.parse_args()
+    if args.rounds < 1:
+        ap.error("--rounds must be at least 1")
 
-    report = asyncio.run(run(args))
-    report["p95_budget_ms"] = args.p95_budget_ms
-    report["pass"] = not report["errors"] and report["client_ms"]["p95"] <= args.p95_budget_ms
+    rounds = []
+    for n in range(args.rounds):
+        if n:
+            time.sleep(args.pause)
+        rounds.append(asyncio.run(run(args)))
+    report = {**summarise(rounds), "host": host_info(), "p95_budget_ms": args.p95_budget_ms}
+    problems = []
+    if report["errors"]:
+        problems.append("some requests failed")
+    if report["client_ms"]["p95"] > args.p95_budget_ms:
+        problems.append("p95 is over budget")
+    if args.baseline:
+        try:
+            worse = regression(
+                report, json.loads(args.baseline.read_text()), args.max_regression_pct
+            )
+        except ValueError as exc:
+            worse = str(exc)
+        if worse:
+            problems.append(worse)
+    report["problems"] = problems
+    report["pass"] = not problems
     text = json.dumps(report, indent=2)
     print(text)
     if args.json_out:

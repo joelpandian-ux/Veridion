@@ -87,7 +87,12 @@ and what has not been tested against live systems, and
   signed manifest (Merkle root, chain anchor, chain status);
   `scripts/verify_audit_export.py` checks it offline.
 - **Load test** (`scripts/load_test.py`, CI job `load`): steady-rate test of
-  evaluate + tool-intercept against Postgres, gated on p95 < 250 ms.
+  evaluate + tool-intercept against Postgres, gated on p95 < 250 ms for the
+  median of three rounds.
+- **Integration tests** (`tests/integration`, CI job `integration`): run
+  against real Vault, S3 Object Lock, Keycloak and Odoo servers in Docker.
+- **Live check** (`uecp-live-check`): tries each configured integration
+  against the real account, read-only. See `docs/deploy.md`.
 - **Versioned policy sets** in Postgres: publish a new version, see history,
   roll back to any earlier version. Every change is in the audit log.
 - **Web console** (`console/`, Next.js): sign-in, overview, evaluations,

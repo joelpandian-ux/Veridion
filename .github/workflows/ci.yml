@@ -90,10 +90,11 @@ jobs:
           # Run from the venv, not `uv run`, so no background process holds uv's cache lock.
           .venv/bin/uvicorn uecp.api.app:create_app --factory --port 8443 --workers 2 > edge.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8443/healthz && break; sleep 1; done
-      - name: Load test (60 req/s for 40 s, up to 64 in flight)
+      # Runners are shared, so one noisy round must not decide: the median of three does.
+      - name: Load test (three rounds of 60 req/s for 20 s, up to 64 in flight)
         run: |
-          uv run python scripts/load_test.py --dev-login --rate 60 --requests 2400 \
-            --concurrency 64 --p95-budget-ms 250 --json-out load-report.json
+          uv run python scripts/load_test.py --dev-login --rate 60 --requests 1200 \
+            --concurrency 64 --rounds 3 --p95-budget-ms 250 --json-out load-report.json
       - name: Edge log on failure
         if: failure()
         run: tail -100 edge.log
@@ -106,6 +107,27 @@ jobs:
           name: load-report
           path: load-report.json
           if-no-files-found: ignore
+
+  integration:
+    # The integrations whose real servers can run here: Vault, an S3 server with
+    # Object Lock, Keycloak (OIDC) and Odoo. The rest need real accounts: uecp-live-check.
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: tests/integration/docker-compose.yml
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.15"
+      - run: uv sync --frozen
+      - run: docker compose up -d --quiet-pull
+      - name: Integration tests
+        env:
+          UECP_INTEGRATION: "1"
+        run: uv run pytest tests/integration -q
+      - name: Server logs on failure
+        if: failure()
+        run: docker compose logs --tail 60
 
   console:
     runs-on: ubuntu-latest

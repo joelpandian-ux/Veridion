@@ -63,6 +63,8 @@ class JwksCache:
                 cached = (time.time(), resp.json())
                 self._keys[iss.issuer] = cached
         for k in cached[1].get("keys", []):
+            if k.get("use") == "enc":  # providers publish encryption keys in the same list
+                continue
             if kid is None or k.get("kid") == kid:
                 return jwt.PyJWK(k).key
         if not force:

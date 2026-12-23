@@ -106,7 +106,15 @@ class S3ObjectLockSink:
         self.s3 = client
         self.bucket, self.prefix, self.mode = bucket, prefix.strip("/"), mode
         if check_bucket:
-            cfg = self.s3.get_object_lock_configuration(Bucket=bucket)
+            from botocore.exceptions import ClientError  # type: ignore[import-untyped]
+
+            try:
+                cfg = self.s3.get_object_lock_configuration(Bucket=bucket)
+            except ClientError as exc:
+                # S3 answers with an error, not an empty configuration, when it is off.
+                if exc.response["Error"]["Code"] != "ObjectLockConfigurationNotFoundError":
+                    raise
+                cfg = {}
             if cfg.get("ObjectLockConfiguration", {}).get("ObjectLockEnabled") != "Enabled":
                 raise ArchiveError(f"bucket {bucket} does not have Object Lock enabled")
 

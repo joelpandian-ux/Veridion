@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `uecp-live-check` tries each configured integration (Salesforce, Odoo,
+  Shopify, Stripe, Slack, sign-in, key services, audit archive, Claude)
+  against the real account. It only reads, unless asked for the archive probe.
+- Integration tests against real Vault, S3 Object Lock, Keycloak and Odoo
+  servers, run in CI.
+- The load test can repeat a run and judge the median round (`--rounds`), and
+  compare with a baseline from the same machine (`--baseline`).
+
+### Fixed
+
+- After a customer rotated their signing key in Vault, new signatures carried
+  the old key id and failed to verify until a restart, and after a restart
+  the audit archive reported older segments as not verifying. Both now
+  follow the rotation.
+- An archive bucket without Object Lock is refused with a clear message
+  instead of a raw S3 error.
+- Sign-in tokens that name no key were checked against the identity
+  provider's first published key, which could be an encryption key.
+- Odoo fields holding exactly two linked records (such as two tags) were read
+  as one record and its name.
+
 ## [0.2.1] - 2026-12-23
 
 Maintenance release: dependency and runtime updates. No features, API or

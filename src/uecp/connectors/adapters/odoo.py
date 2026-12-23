@@ -96,7 +96,8 @@ class OdooConnector:
     def _flat(prefix: str, rec: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for k, v in rec.items():
-            if isinstance(v, list) and len(v) == 2 and isinstance(v[0], int):
+            # [id, name] is a many-to-one; [id, id] is a list with two records.
+            if isinstance(v, list) and len(v) == 2 and isinstance(v[1], str):
                 out[f"{prefix}{k}"] = v[0]
                 out[f"{prefix}{k}.display_name"] = v[1]
             elif isinstance(v, list):
