@@ -11,13 +11,15 @@ import httpx
 import jwt
 import pytest
 from conftest import TEST_SECRET, bearer
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519, rsa
 from fastapi.testclient import TestClient
 
 from uecp.api.app import create_app
 from uecp.audit import InMemoryAuditVault
-from uecp.auth import Principal, TokenIssuer
+from uecp.auth import AuthError, Principal, TokenIssuer
 from uecp.auth.oidc import JwksCache, OidcIssuer, OidcVerifier
+from uecp.auth.tokens import KeyTokenIssuer
 from uecp.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -306,3 +308,106 @@ def test_preview_rejects_invalid_draft(client: TestClient) -> None:
     draft["policies"][0]["type"] = "nonsense"
     r = client.post("/v1/policies/preview", json={"policy_set": draft}, headers=viewer)
     assert r.status_code == 422
+
+
+# ------------------------------------------------- signing keys and revocation
+def _pem(key: ed25519.Ed25519PrivateKey) -> str:
+    return key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+
+
+def _public_pem(key: ed25519.Ed25519PrivateKey) -> str:
+    return (
+        key.public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+        .decode()
+    )
+
+
+ALICE = Principal("u1", TENANT, frozenset({"viewer"}), email="a@example.com")
+
+
+def test_token_keys_rotate_without_downtime() -> None:
+    old, new = (ed25519.Ed25519PrivateKey.generate() for _ in range(2))
+    before = KeyTokenIssuer(_pem(old)).issue(ALICE)
+    rotated = KeyTokenIssuer(_pem(new) + _public_pem(old))
+    assert rotated.verify(before) == ALICE
+    after = rotated.issue(ALICE)
+    assert rotated.verify(after) == ALICE
+    finished = KeyTokenIssuer(_pem(new))
+    assert finished.verify(after) == ALICE
+    with pytest.raises(AuthError):
+        finished.verify(before)
+
+
+def test_token_keys_must_be_ed25519_and_start_with_a_private_key() -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    with pytest.raises(ValueError, match="first key"):
+        KeyTokenIssuer(_public_pem(key))
+    with pytest.raises(ValueError, match="PEM"):
+        KeyTokenIssuer("a-shared-secret-that-is-long-enough-for-hs256")
+    rsa_pem = rsa.generate_private_key(public_exponent=65537, key_size=2048).private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    with pytest.raises(ValueError, match="Ed25519"):
+        KeyTokenIssuer(rsa_pem.decode())
+
+
+def test_with_signing_keys_the_shared_secret_signs_nothing(opa_url: str) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    c = make_client(opa_url, token_signing_keys=_pem(key))
+    # make_client also sets auth_secret, as an operator who forgot to remove it would.
+    assert c.get("/v1/me", headers=bearer(["admin"])).status_code == 401
+    # Signing with the public key as an HMAC secret must not work either.
+    (jwk,) = c.get("/.well-known/jwks.json").json()["keys"]
+    assert "d" not in jwk
+    raw = key.public_key().public_bytes_raw()
+    claims = {"iss": "urn:uecp:edge", "aud": "urn:uecp:api", "sub": "x", "tenant_id": TENANT}
+    claims |= {"iat": int(time.time()), "exp": int(time.time()) + 60, "roles": ["admin"]}
+    forged = jwt.encode(claims, raw, algorithm="HS256", headers={"kid": jwk["kid"]})
+    assert c.get("/v1/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+    good = KeyTokenIssuer(_pem(key)).issue(ALICE)
+    assert c.get("/v1/me", headers={"Authorization": f"Bearer {good}"}).status_code == 200
+
+
+def _client_token(c: TestClient, created: dict[str, Any]) -> dict[str, str]:
+    form = {
+        "grant_type": "client_credentials",
+        "client_id": created["client_id"],
+        "client_secret": created["client_secret"],
+    }
+    r = c.post("/oauth/token", data=form)
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def test_revoked_and_disabled_clients_lose_their_tokens_at_once(client: TestClient) -> None:
+    admin = bearer(["admin"])
+    made = client.post("/v1/clients", json={"name": "a", "roles": ["viewer"]}, headers=admin)
+    url = f"/v1/clients/{made.json()['client_id']}"
+    first = _client_token(client, made.json())
+    assert client.get("/v1/me", headers=first).status_code == 200
+
+    other_tenant = bearer(["admin"], tenant="tnt_other")
+    assert client.post(f"{url}/revoke-tokens", headers=other_tenant).status_code == 404
+    assert client.get("/v1/me", headers=first).status_code == 200
+
+    assert client.post(f"{url}/revoke-tokens", headers=admin).status_code == 200
+    assert client.get("/v1/me", headers=first).status_code == 401
+    second = _client_token(client, made.json())
+    assert client.get("/v1/me", headers=second).status_code == 200
+
+    client.post(f"{url}/disable", headers=admin)
+    assert client.get("/v1/me", headers=second).status_code == 401
+
+
+def test_a_token_for_an_unknown_client_is_refused(client: TestClient) -> None:
+    ghost = Principal("cli_gone", TENANT, frozenset({"agent"}), kind="client")
+    token = TokenIssuer(TEST_SECRET).issue(ghost)
+    r = client.get("/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401

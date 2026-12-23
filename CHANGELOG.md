@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Security
+
+- **Rotating token keys.** Access tokens for API clients are signed with an
+  Ed25519 key (`UECP_TOKEN_SIGNING_KEYS`) instead of one shared secret, and
+  the public keys are at `/.well-known/jwks.json`. Several keys may be listed,
+  so they rotate without downtime. **Production refuses to start without
+  it**; `UECP_AUTH_SECRET` is now for development only.
+- **Token revocation.** Disabling an API client, or the new "Revoke tokens"
+  button (`POST /v1/clients/{id}/revoke-tokens`), stops its tokens within five
+  seconds. Before, they worked until they expired, up to an hour later.
+- **Rate limits hold across all workers and replicas** through the database.
+  Requests with made-up tokens now count against the caller's IP; before,
+  each made-up token had a fresh allowance.
+- **Browser security headers on the console**: a Content-Security-Policy with
+  a nonce per page view, HSTS, frame protection and others.
+
 ### Added
 
 - `uecp-live-check` tries each configured integration (Salesforce, Odoo,
@@ -22,6 +38,8 @@
   instead of a raw S3 error.
 - Sign-in tokens that name no key were checked against the identity
   provider's first published key, which could be an encryption key.
+- The console's sign-in page rendered differently on the server and in the
+  browser when company sign-in was configured.
 - Odoo fields holding exactly two linked records (such as two tags) were read
   as one record and its name.
 

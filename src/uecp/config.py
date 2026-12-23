@@ -19,7 +19,9 @@ class Settings:
     slack_bot_token: str | None = None
     slack_signing_secret: str | None = None
     cors_origins: tuple[str, ...] = ("http://localhost:3000",)
-    auth_secret: str | None = None
+    auth_secret: str | None = None  # development only; see token_signing_keys
+    # Ed25519 PEM keys for access tokens: the first signs, all of them verify.
+    token_signing_keys: str | None = None
     dev_login: bool = False
     oidc_issuers: tuple[dict[str, Any], ...] = ()
     # Slack user id -> email, for workspaces where the bot lacks users:read.email.
@@ -79,6 +81,7 @@ class Settings:
             slack_bot_token=os.environ.get("UECP_SLACK_BOT_TOKEN") or None,
             slack_signing_secret=os.environ.get("UECP_SLACK_SIGNING_SECRET") or None,
             auth_secret=os.environ.get("UECP_AUTH_SECRET") or None,
+            token_signing_keys=os.environ.get("UECP_TOKEN_SIGNING_KEYS") or None,
             dev_login=os.environ.get("UECP_DEV_LOGIN", "false").lower() == "true",
             oidc_issuers=tuple(json.loads(os.environ.get("UECP_OIDC_ISSUERS", "[]"))),
             slack_user_map=json.loads(os.environ.get("UECP_SLACK_USER_MAP", "{}")) or None,
@@ -134,8 +137,10 @@ def production_problems(s: Settings) -> list[str]:
     problems = []
     if s.dev_login:
         problems.append("UECP_DEV_LOGIN is on: anyone could sign in as anyone")
-    if not s.auth_secret or len(s.auth_secret) < 32:
-        problems.append("UECP_AUTH_SECRET is missing or shorter than 32 characters")
+    if not s.token_signing_keys:
+        problems.append(
+            "UECP_TOKEN_SIGNING_KEYS is not set: access tokens would rely on one shared secret"
+        )
     if s.role != "edge" and not s.database_url:
         problems.append("UECP_DATABASE_URL is not set: approvals and audit would be in memory")
     if s.role == "control" and not s.tenant_signing_keys:

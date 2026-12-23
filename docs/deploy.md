@@ -20,7 +20,12 @@ does it from `console.*` values):
 |---|---|
 | `UECP_API_URL` | The API address as browsers reach it, e.g. `https://uecp.example.com` |
 | `UECP_OIDC_AUTHORITY`, `UECP_OIDC_CLIENT_ID`, `UECP_OIDC_SCOPE` | Sign-in with your identity provider |
+| `UECP_CSP_CONNECT_EXTRA` | Extra origins the page may call, comma-separated, if your identity provider serves tokens from another host than its issuer (Google: `https://oauth2.googleapis.com`) |
 | `UECP_DEV_LOGIN` | `true` only for local demos |
+
+The console sends a Content-Security-Policy that lets the page run only its
+own scripts and call only the API and the identity provider, plus HSTS and
+frame protection. An ingress shouldn't add its own policy on top.
 
 Images are signed with Sigstore cosign (keyless, from this repository's
 release workflow) and carry an SBOM and build provenance. Check one before you
@@ -71,7 +76,7 @@ Create one Kubernetes secret (name set by `secrets.name` in the values):
 
 | Key | Used for |
 |---|---|
-| `auth-secret` | Signing session tokens; at least 32 random characters |
+| `token-signing-keys` | Ed25519 PEM keys that sign access tokens for API clients (see below) |
 | `database-url` | `postgresql://uecp_app:...@host:5432/uecp` |
 | `tenant-signing-keys` | Control plane: JSON object, tenant id to that customer's signing key (see below) |
 | `policy-signing-key` | Standalone install run by the customer: their Ed25519 private key (PEM) |
@@ -81,11 +86,28 @@ Create one Kubernetes secret (name set by `secrets.name` in the values):
 | `edge-client-secret` | On edges: OAuth client secret issued by the control plane |
 
 ```sh
+openssl genpkey -algorithm ed25519 -out token-key.pem
 kubectl create secret generic uecp-secrets \
-  --from-literal=auth-secret="$(openssl rand -hex 32)" \
+  --from-file=token-signing-keys=token-key.pem \
   --from-literal=database-url='postgresql://uecp_app:...@db:5432/uecp' \
   --from-literal=tenant-signing-keys='{"tnt_acme_01": "vault-transit://vault.acme.example:8200/transit/uecp-policy"}'
 ```
+
+#### Token-signing keys
+
+`UECP_TOKEN_SIGNING_KEYS` holds one or more PEM keys. The first, a private
+key, signs; every listed key verifies. The public keys are served at
+`/.well-known/jwks.json`. To rotate without downtime:
+
+1. Put a new private key first and leave the old one after it, then restart.
+2. Wait an hour, until tokens signed with the old key have expired.
+3. Remove the old key and restart.
+
+If a key leaked, remove it at once instead: clients just fetch new tokens.
+If only one client's token leaked, use **Revoke tokens** in the console (API
+clients) or `POST /v1/clients/{id}/revoke-tokens`; every process refuses its
+tokens within five seconds. Disabling a client does the same for good. People
+sign in through your identity provider, so end their sessions there.
 
 #### Policy-signing keys are held by each customer
 
@@ -116,7 +138,7 @@ helm install uecp ./uecp-0.2.1.tgz -f my-values.yaml   # chart from the release 
 ```
 
 The chart sets `UECP_ENVIRONMENT=production`. In production the API refuses
-to start if dev sign-in is on, the auth secret is short or missing, the
+to start if dev sign-in is on, the token-signing keys are missing, the
 database or the customer signing keys are not set, sign-in rate limiting is
 off, or CORS still allows localhost.
 
@@ -194,6 +216,7 @@ to compare reports from different hardware or settings.
 | `UECP_ENVIRONMENT` | `production` enables the start-up guard |
 | `UECP_ROLE` | `standalone`, `control` or `edge` |
 | `UECP_REGION` | Serve only tenants whose policy set has this region |
+| `UECP_TOKEN_SIGNING_KEYS` | Ed25519 PEM keys for access tokens; replaces `UECP_AUTH_SECRET`, which is for development only |
 | `UECP_OPA_URL` | OPA sidecar (the chart runs it on `127.0.0.1:8181`) |
 | `UECP_OIDC_ISSUERS` | JSON list of accepted identity providers |
 | `UECP_CORS_ORIGINS` | Console origin(s) |
@@ -207,13 +230,19 @@ to compare reports from different hardware or settings.
 | `UECP_RATE_LIMIT_API_PER_MIN` | Other requests per minute per bearer token (default 6000) |
 | `UECP_CONNECTOR_HOST_SUFFIXES` | Hosts discovery may read from (default includes `myshopify.com`) |
 
-Rate limits are per process. Behind a load balancer, run the API with
-uvicorn's `--proxy-headers` and `--forwarded-allow-ips` so limits apply to the
-real client address.
+Rate limits hold across the whole installation: workers and replicas share
+them through the database, and each process limits on its own if the database
+is unreachable. Behind a load balancer, run the API with uvicorn's
+`--proxy-headers` and `--forwarded-allow-ips` so limits apply to the real
+client address.
 
 The README lists the API endpoints, and `docs/adr/` explains the design.
 
 ## Upgrading
+
+From 0.2.x: apply `migrations/007_token_revocation_and_rate_limits.sql`, and
+add `token-signing-keys` to the secret before `helm upgrade`. `auth-secret` is
+no longer used and can be removed. API clients must fetch a new token once.
 
 Read `CHANGELOG.md`, apply new files in `migrations/` in order, then
 `helm upgrade`. Policy sets, the audit chain and the archive carry over.

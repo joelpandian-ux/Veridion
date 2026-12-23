@@ -76,7 +76,8 @@ def bearer(
         subject=f"test:{email or 'client'}",
         tenant_id=tenant,
         roles=frozenset(roles),
-        kind="user" if email else "client",
+        # Not "client": those are checked against the registered API clients.
+        kind="user",
         email=email,
     )
     return {"Authorization": f"Bearer {TokenIssuer(TEST_SECRET).issue(p)}"}

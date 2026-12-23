@@ -77,9 +77,19 @@ def test_oauth_token_is_rate_limited_per_ip(opa_url: str) -> None:
 
 def test_api_is_rate_limited_per_token(opa_url: str) -> None:
     c = TestClient(create_app(_settings(opa_url, rate_limit_api_per_min=12)))
-    me = [c.get("/v1/me", headers=ADMIN).status_code for _ in range(3)]
-    assert me == [200, 200, 429]  # burst of 12 // 6 = 2
+    # A token's first call counts against the IP; after that it has its own burst of 12 // 6 = 2.
+    me = [c.get("/v1/me", headers=ADMIN).status_code for _ in range(4)]
+    assert me == [200, 200, 200, 429]
     assert c.get("/v1/me", headers=AGENT).status_code == 200  # another token, own bucket
+
+
+@pytest.mark.parametrize("path", ["/v1/me", "/no/such/path", "/.well-known/jwks.json"])
+def test_random_tokens_share_the_callers_ip_limit(opa_url: str, path: str) -> None:
+    c = TestClient(create_app(_settings(opa_url, rate_limit_api_per_min=12)))
+    codes = [
+        c.get(path, headers={"Authorization": f"Bearer made-up-{i}"}).status_code for i in range(4)
+    ]
+    assert codes[2:] == [429, 429]
 
 
 # ------------------------------------------------- customer-held signing keys
@@ -196,12 +206,12 @@ def test_production_control_plane_needs_customer_keys(opa_url: str) -> None:
         environment="production",
         role="control",
     )
-    s = Settings(opa_url=opa_url, policy_dir=ROOT / "policies", auth_secret=TEST_SECRET, **base)  # type: ignore[arg-type]
+    s = Settings(opa_url=opa_url, policy_dir=ROOT / "policies", token_signing_keys="pem", **base)  # type: ignore[arg-type]
     assert any("UECP_TENANT_SIGNING_KEYS" in p for p in production_problems(s))
     ok = Settings(
         opa_url=opa_url,
         policy_dir=ROOT / "policies",
-        auth_secret=TEST_SECRET,
+        token_signing_keys="pem",
         tenant_signing_keys={T: _pem()},
         **base,  # type: ignore[arg-type]
     )

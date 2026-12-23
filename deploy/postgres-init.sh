@@ -13,6 +13,7 @@ GRANT USAGE ON SEQUENCE approval_ticket_seq TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON policy_sets TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON api_clients TO uecp_app;
 GRANT EXECUTE ON FUNCTION api_client_lookup(text) TO uecp_app;
+GRANT EXECUTE ON FUNCTION rate_limit_take(text, double precision, double precision, integer) TO uecp_app;
 GRANT SELECT, INSERT, UPDATE ON policy_drafts TO uecp_app;
 GRANT SELECT, INSERT ON discovery_runs TO uecp_app;
 GRANT SELECT, INSERT ON entity_resolutions TO uecp_app;

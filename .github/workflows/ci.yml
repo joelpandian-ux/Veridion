@@ -188,6 +188,20 @@ jobs:
           severity-cutoff: critical
           only-fixed: true
           output-format: table
+      - name: Console sends its security headers
+        if: matrix.name == 'veridion-console'
+        run: |
+          docker run -d --name console -p 3000:3000 -e UECP_API_URL=https://api.example.com ci/veridion-console:test
+          for i in $(seq 1 30); do curl -sf -o page.html -D headers.txt localhost:3000/login && break; sleep 1; done
+          cat headers.txt
+          grep -qi '^strict-transport-security:' headers.txt
+          grep -qi '^x-frame-options: DENY' headers.txt
+          grep -qi "^content-security-policy:.*connect-src 'self' https://api.example.com;" headers.txt
+          # Every script tag that loads code must carry this response's nonce.
+          nonce=$(grep -oi "'nonce-[^']*'" headers.txt | head -1 | tr -d "'" | cut -d- -f2-)
+          test -n "$nonce"
+          ! grep -o '<script[^>]*>' page.html | grep -v 'application/json' | grep -v "nonce=\"$nonce\""
+          docker rm -f console
       - name: Runs as non-root and has boto3 (API)
         run: |
           test "$(docker run --rm --entrypoint id ci/${{ matrix.name }}:test -u)" = "10001"
