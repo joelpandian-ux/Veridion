@@ -2,6 +2,6 @@ apiVersion: v2
 name: uecp
 description: Veridion UECP - central control plane or customer-hosted edge node
 type: application
-version: 0.2.1
-appVersion: "0.2.1"
+version: 0.3.0
+appVersion: "0.3.0"
 keywords: [governance, policy, opa, audit]
