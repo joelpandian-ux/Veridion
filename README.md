@@ -5,7 +5,7 @@ CRM and finance tools that catches drift between what a company says its rules
 are, what its data shows, and what its people and AI agents actually execute.
 
 The product spec is the **Unified Enterprise Control Plane (UECP)**. Release
-0.2.0 covers all seven roadmap phases: the Quote-to-Margin Firewall, the AI
+0.2.1 covers all seven roadmap phases: the Quote-to-Margin Firewall, the AI
 agent gateway, the policy compiler, shadow-mode discovery, lineage and
 variance, the customer-hosted edge, and the Retail, Manufacturing and
 Healthcare packs. See [CHANGELOG.md](CHANGELOG.md) for what is in the release

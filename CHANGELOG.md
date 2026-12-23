@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.1] - 2026-12-23
+
+Maintenance release: dependency and runtime updates. No features, API or
+configuration changes. Veridion is still in testing and is not yet meant for
+production use.
+
+### Changed
+
+- The API image runs on Python 3.15 (was 3.12) and the console image on
+  Node 26 (was 22). Installing from source still needs Python 3.12 or later.
+- Higher minimum versions for uvicorn (0.57.0), PyJWT (2.15.1) and psycopg
+  (3.3.10); the versions in the published image do not change.
+- The console is built with TypeScript 7.
+- The GitHub Actions that build, scan and publish the release are updated.
+
 ## [0.2.0] - 2026-12-18
 
 Security and deployment hardening: fixes for the gaps found in the v0.1.0
