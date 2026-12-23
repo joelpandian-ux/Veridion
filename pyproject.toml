@@ -1,6 +1,6 @@
 [project]
 name = "uecp"
-version = "0.2.0"
+version = "0.2.1"
 description = "Veridion / Unified Enterprise Control Plane: cross-system policy and variance autopilot"
 readme = "README.md"
 license = "LicenseRef-Veridion-Proprietary"
