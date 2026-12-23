@@ -1,6 +1,11 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-23
+
+Security release: closes the gaps found in the security review that could be
+fixed in code. Upgrading needs a new token signing key and one database
+migration; see "From 0.2.x" in `docs/deploy.md`. Veridion is still in testing
+and is not yet meant for production use.
 
 ### Security
 

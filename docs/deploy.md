@@ -134,7 +134,7 @@ and refuses to sign anything for a tenant that has no key of its own.
 ### 3. Install
 
 ```sh
-helm install uecp ./uecp-0.2.1.tgz -f my-values.yaml   # chart from the release page
+helm install uecp ./uecp-0.3.0.tgz -f my-values.yaml   # chart from the release page
 ```
 
 The chart sets `UECP_ENVIRONMENT=production`. In production the API refuses
