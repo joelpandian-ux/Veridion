@@ -95,12 +95,16 @@ bundles, audit exports and archive manifests. Veridion never holds it.
 - **Recommended:** the customer creates an `ed25519` key in their own
   HashiCorp Vault transit engine and gives the control plane a token that may
   only call `sign` and read that key (`UECP_VAULT_TOKEN_<TENANT>` or
-  `vault-token`). The private key never leaves their Vault.
+  `vault-token`). The private key never leaves their Vault. After a rotation in
+  Vault, new signatures use the new key at once, and earlier audit segments
+  still verify as long as Vault keeps the old key version.
 - **Standalone install run by the customer:** put their PEM key in
   `policy-signing-key`.
 - Their edges pin the matching public key (`edge.controlPlanePublicKey`). To
   rotate, pin both the old and new public keys, switch the signing key, then
-  remove the old one.
+  remove the old one. Rotating inside Vault switches the key immediately, and
+  its public key only exists after that, so edges keep enforcing their cached
+  policy until the new key is pinned; pin it within 72 hours.
 
 A production control plane refuses to start without `tenant-signing-keys`,
 and refuses to sign anything for a tenant that has no key of its own.
@@ -127,6 +131,61 @@ the console from the same chart. `podDisruptionBudget` is on by default and
   A `fail` names the setting to fix.
 - Run the agent gateway in shadow mode (`SHADOW_L1`) for a few weeks first:
   it records what it would have blocked without stopping any write.
+
+### 5. Check the live integrations
+
+`uecp-live-check` tries every configured integration against the real account
+and says `pass`, `fail` or `skipped` for each. Run it in the API container,
+which already has the right environment, before anyone relies on an
+integration:
+
+```sh
+kubectl exec deploy/<release>-uecp -c uecp -- /app/.venv/bin/uecp-live-check
+```
+
+It only reads, and prints counts and field names, never records or
+credentials. Discovery sources take their credentials per request, so for the
+check pass them as environment variables, using read-only test accounts:
+
+| Integration | Set | Access it needs |
+|---|---|---|
+| Salesforce | `UECP_LIVE_SALESFORCE_URL`, `UECP_LIVE_SALESFORCE_TOKEN` | Read on Quote and Quote Line Item |
+| Odoo | `UECP_LIVE_ODOO_URL`, `_DB`, `_USER`, `_PASSWORD` | A user that can read sales orders |
+| Shopify | `UECP_LIVE_SHOPIFY_DOMAIN`, `UECP_LIVE_SHOPIFY_TOKEN` | `read_orders`, `read_discounts`, `read_products` |
+| Stripe | `UECP_LIVE_STRIPE_KEY` | Restricted key (`rk_...`), read on Balance and Payouts; a test-mode key works |
+| Slack | `UECP_SLACK_BOT_TOKEN`, `UECP_SLACK_SIGNING_SECRET` | `chat:write`, `users:read`, `users:read.email` |
+| Sign-in | `UECP_OIDC_ISSUERS`, and `UECP_LIVE_OIDC_TOKEN` to test one user's roles | An access token from the console sign-in |
+| Tokenization keys, signing keys | The settings above | Decrypt; sign and read the key |
+| Audit archive | `UECP_ARCHIVE_URI` | Add `--archive-probe` to write one object locked for ten minutes and confirm that deleting it is refused |
+| Claude | `ANTHROPIC_API_KEY` | Add `--compile-sample` for one paid call |
+
+Keep the `--json-out` report as evidence. Three things still need a person: one
+real Slack approval click, one console sign-in, and comparing a few imported
+records with the source.
+
+### Private certificate authorities
+
+If a customer's Vault or identity provider uses a certificate from a private
+CA, point `SSL_CERT_FILE` at a PEM file holding that CA **and** the public CAs
+(it replaces the default list). With the Helm chart, add the file to the
+`tls.secretName` secret as `ca-bundle.pem` and set
+`env: { SSL_CERT_FILE: /tls/ca-bundle.pem }`.
+
+### Capacity baseline
+
+CI load figures come from shared machines, so they catch big slowdowns but
+don't say what an installation can carry. For that, use a dedicated machine
+of the size you plan to run (nothing else on it, no burstable CPU credits):
+
+```sh
+docker compose -f deploy/docker-compose.yml up --build -d postgres opa edge
+uv run python scripts/load_test.py --dev-login --rate 60 --requests 2400 \
+  --concurrency 64 --rounds 5 --json-out load-baseline.json
+```
+
+Later, on the same machine, add `--baseline load-baseline.json`: the run fails
+if the median p95 is more than 25% worse (`--max-regression-pct`), and refuses
+to compare reports from different hardware or settings.
 
 ## Main settings
 

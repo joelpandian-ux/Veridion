@@ -228,6 +228,15 @@ def verifier(idp: dict[str, Any]) -> OidcVerifier:
     return OidcVerifier([issuer], JwksCache(jwks_client))
 
 
+def test_oidc_skips_the_providers_encryption_key(idp: dict[str, Any]) -> None:
+    (sig,) = idp["jwks"]["keys"]
+    enc = {**sig, "kid": "e1", "use": "enc", "alg": "RSA-OAEP"}  # Keycloak lists one first
+    claims = jwt.decode(idp_token(idp), options={"verify_signature": False})
+    no_kid = jwt.encode(claims, idp["key"], algorithm="RS256")
+    p = verifier({**idp, "jwks": {"keys": [enc, sig]}}).verify(no_kid)
+    assert p.roles == frozenset({"approver"})
+
+
 def test_oidc_maps_groups_to_roles_and_fixes_tenant(idp: dict[str, Any]) -> None:
     p = verifier(idp).verify(idp_token(idp, tenant_id="tnt_someone_else"))
     assert p.tenant_id == TENANT  # from issuer config, never from the token

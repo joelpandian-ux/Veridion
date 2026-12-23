@@ -1,0 +1,49 @@
+{
+  "realm": "uecp",
+  "enabled": true,
+  "sslRequired": "none",
+  "groups": [{ "name": "uecp-approvers" }, { "name": "finance-everyone" }],
+  "clients": [
+    {
+      "clientId": "uecp-console",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://localhost:3000/auth/callback"],
+      "webOrigins": ["http://localhost:3000"],
+      "attributes": { "pkce.code.challenge.method": "S256" },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "api://uecp", "access.token.claim": "true" }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "cfo",
+      "enabled": true,
+      "email": "cfo@example.com",
+      "emailVerified": true,
+      "firstName": "Casey",
+      "lastName": "Finance",
+      "groups": ["uecp-approvers", "finance-everyone"],
+      "credentials": [{ "type": "password", "value": "test-only-password", "temporary": false }]
+    }
+  ]
+}

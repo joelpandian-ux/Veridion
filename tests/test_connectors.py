@@ -293,6 +293,7 @@ def test_odoo_reads_orders_with_lines_and_refuses_writes() -> None:
                             "write_date": "2026-11-01 10:00:00",
                             "partner_id": [9, "Acme Corp"],
                             "client_order_ref": False,
+                            "tag_ids": [3, 4],  # two records, not an [id, name] pair
                             "order_line": [11, 12],
                         }
                     ]

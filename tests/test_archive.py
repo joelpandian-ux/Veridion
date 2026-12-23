@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from botocore.exceptions import ClientError
 from conftest import TEST_SECRET, bearer
 from fastapi.testclient import TestClient
 
@@ -36,7 +37,10 @@ class FakeS3:
         self.lock = lock
 
     def get_object_lock_configuration(self, Bucket: str) -> dict[str, Any]:  # noqa: N803
-        return {"ObjectLockConfiguration": {"ObjectLockEnabled": "Enabled"}} if self.lock else {}
+        if not self.lock:
+            code = "ObjectLockConfigurationNotFoundError"
+            raise ClientError({"Error": {"Code": code}}, "GetObjectLockConfiguration")
+        return {"ObjectLockConfiguration": {"ObjectLockEnabled": "Enabled"}}
 
     def put_object(self, **kw: Any) -> dict[str, Any]:
         assert kw["ObjectLockMode"] in ("COMPLIANCE", "GOVERNANCE")

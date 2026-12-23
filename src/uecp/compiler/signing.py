@@ -23,6 +23,7 @@ that has no key of its own (see ``SignerRegistry.for_tenant``).
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -46,8 +47,10 @@ def _canonical(payload: dict[str, Any]) -> bytes:
 
 class Signer(Protocol):
     key_id: str
-    public_key_pem: str
     ephemeral: bool
+
+    @property
+    def public_key_pem(self) -> str: ...
 
     def sign(self, payload: dict[str, Any]) -> dict[str, Any]: ...
 
@@ -116,19 +119,39 @@ class VaultTransitSigner:
         self.name = name
         self.http = http or httpx.Client(timeout=10)
         self.headers = {"X-Vault-Token": token}
-        r = self.http.get(f"{self.base}/keys/{name}", headers=self.headers)
+        self._pems: dict[int, bytes] = {}
+        self._load_keys()
+
+    def _load_keys(self) -> None:
+        r = self.http.get(f"{self.base}/keys/{self.name}", headers=self.headers)
         if r.status_code != 200:
-            raise SigningKeyError(f"Vault transit key {name}: HTTP {r.status_code}")
+            raise SigningKeyError(f"Vault transit key {self.name}: HTTP {r.status_code}")
         data = r.json()["data"]
         if data.get("type") != "ed25519":
-            raise SigningKeyError(f"Vault transit key {name} is {data.get('type')}, not ed25519")
-        latest = str(data["latest_version"])
-        raw = base64.b64decode(data["keys"][latest]["public_key"])
-        pub = Ed25519PublicKey.from_public_bytes(raw).public_bytes(
-            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
-        )
-        self.public_key_pem = pub.decode()
-        self.key_id = _key_id(pub)
+            raise SigningKeyError(
+                f"Vault transit key {self.name} is {data.get('type')}, not ed25519"
+            )
+        self._pems = {
+            int(version): Ed25519PublicKey.from_public_bytes(
+                base64.b64decode(k["public_key"])
+            ).public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+            )
+            for version, k in data["keys"].items()
+        }
+        self.key_id = _key_id(self._pems[int(data["latest_version"])])
+
+    @property
+    def public_key_pem(self) -> str:
+        """Every key version Vault still holds, newest first.
+
+        The customer can rotate the key at any time, and audit segments signed
+        before that must keep verifying, so ask Vault for the current list. If
+        it can't be reached, the versions already known are still valid.
+        """
+        with contextlib.suppress(httpx.HTTPError, SigningKeyError):
+            self._load_keys()
+        return "".join(self._pems[v].decode() for v in sorted(self._pems, reverse=True))
 
     def sign(self, payload: dict[str, Any]) -> dict[str, Any]:
         r = self.http.post(
@@ -139,11 +162,15 @@ class VaultTransitSigner:
         if r.status_code != 200:
             raise SigningKeyError(f"Vault transit sign: HTTP {r.status_code}")
         vault_sig: str = r.json()["data"]["signature"]  # vault:v<N>:<base64>
+        _, version, signature = vault_sig.split(":", 2)
+        n = int(version.removeprefix("v"))
+        if n not in self._pems:  # rotated since we last looked
+            self._load_keys()
         return {
             "alg": "Ed25519",
-            "key_id": self.key_id,
+            "key_id": _key_id(self._pems[n]),
             "signed": payload,
-            "signature": vault_sig.rsplit(":", 1)[-1],
+            "signature": signature,
         }
 
 

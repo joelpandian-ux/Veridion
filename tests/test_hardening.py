@@ -136,6 +136,33 @@ def test_vault_transit_signer_keeps_key_in_customer_vault() -> None:
     )
 
 
+def test_vault_signer_follows_a_key_rotation_in_the_customer_vault() -> None:
+    keys = [Ed25519PrivateKey.generate()]
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.method == "GET":
+            public = {
+                str(i): {"public_key": base64.b64encode(k.public_key().public_bytes_raw()).decode()}
+                for i, k in enumerate(keys, 1)
+            }
+            data = {"type": "ed25519", "latest_version": len(keys), "keys": public}
+            return httpx.Response(200, json={"data": data})
+        sig = keys[-1].sign(base64.b64decode(json.loads(req.content)["input"]))
+        signature = f"vault:v{len(keys)}:{base64.b64encode(sig).decode()}"
+        return httpx.Response(200, json={"data": {"signature": signature}})
+
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    s = VaultTransitSigner("vault-transit://vault.example/transit/k", "t", http)
+    old_pem, before = s.public_key_pem, s.sign({"n": 1})
+    keys.append(Ed25519PrivateKey.generate())
+    after = s.sign({"n": 2})
+    assert after["key_id"] == s.key_id != before["key_id"]
+    assert not verify(after, old_pem)
+    # Audit segments sealed before the rotation still verify, also after a restart.
+    restarted = VaultTransitSigner("vault-transit://vault.example/transit/k", "t", http)
+    assert verify(before, restarted.public_key_pem) and verify(after, restarted.public_key_pem)
+
+
 def test_verify_accepts_any_pinned_key_for_rotation() -> None:
     old, new = PolicySigner(), PolicySigner()
     pinned = old.public_key_pem + new.public_key_pem

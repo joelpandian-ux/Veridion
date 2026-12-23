@@ -1,0 +1,61 @@
+# Real servers for tests/integration. Throwaway data and test-only credentials;
+# every port is bound to localhost.
+#
+#   docker compose -f tests/integration/docker-compose.yml up -d --wait
+#   UECP_INTEGRATION=1 uv run pytest tests/integration -q
+#   docker compose -f tests/integration/docker-compose.yml down -v
+name: uecp-integration
+
+services:
+  vault:
+    image: hashicorp/vault:1.20
+    command: server -dev -dev-tls -dev-tls-cert-dir=/certs -dev-tls-san=localhost -dev-root-token-id=root -dev-listen-address=0.0.0.0:8200
+    cap_add: [IPC_LOCK]
+    tmpfs: ["/certs:mode=1777"]
+    ports: ["127.0.0.1:18200:8200"]
+    healthcheck:
+      test: ["CMD", "vault", "status", "-tls-skip-verify", "-address=https://127.0.0.1:8200"]
+      interval: 2s
+      retries: 30
+
+  s3:
+    image: versity/versitygw:v1.12.0
+    command: --port :7070 posix --versioning-dir /versions /data
+    environment:
+      ROOT_ACCESS_KEY: integration
+      ROOT_SECRET_KEY: integration-secret
+    volumes: ["s3data:/data", "s3versions:/versions"]
+    ports: ["127.0.0.1:17070:7070"]
+
+  keycloak:
+    image: keycloak/keycloak:26.4
+    command: start-dev --import-realm --http-port=18080 --hostname=http://localhost:18080
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: test-only-admin
+    volumes: ["./realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:18080:18080"]
+
+  odoo-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: odoo
+      POSTGRES_PASSWORD: odoo
+      POSTGRES_DB: postgres
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "odoo"]
+      interval: 2s
+      retries: 30
+
+  odoo:
+    image: odoo:18
+    # Creates the database with the Sales app on first start (about a minute).
+    command: odoo -d uecp -i sale_management --without-demo=all
+    environment: { HOST: odoo-db, USER: odoo, PASSWORD: odoo }
+    depends_on:
+      odoo-db: { condition: service_healthy }
+    ports: ["127.0.0.1:18069:8069"]
+
+volumes:
+  s3data:
+  s3versions:
